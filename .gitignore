@@ -1,0 +1,12 @@
+data/
+target/
+transform/target/
+transform/logs/
+transform/dbt_packages/
+transform/.user.yml
+logs/
+__pycache__/
+*.egg-info/
+.venv/
+*.duckdb
+*.duckdb.wal

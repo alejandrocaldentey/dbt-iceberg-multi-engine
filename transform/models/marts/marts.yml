@@ -1,0 +1,34 @@
+version: 2
+
+models:
+  - name: fct_energy_hourly
+    description: One row per country and UTC hour. Grain enforced by a unique key.
+    columns:
+      - name: energy_hour_id
+        data_tests: [unique, not_null]
+      - name: country
+        data_tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: [de, fr, nl, pl, at, es]
+      - name: hour_utc
+        data_tests: [not_null]
+      - name: load_mw
+        data_tests: [not_null]
+      - name: wind_solar_share
+      - name: price_eur_mwh
+        description: Null where the zone's price licence is not open (Spain), see ADR 0004.
+
+  - name: mart_price_by_renewables
+    columns:
+      - name: share_band_pct
+        data_tests: [not_null]
+  - name: mart_merit_order
+    columns:
+      - name: eur_mwh_per_share_point
+        data_tests: [not_null]
+  - name: mart_cheapest_hours
+    columns:
+      - name: price_rank_in_day
+        data_tests: [not_null]

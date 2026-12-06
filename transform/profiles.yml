@@ -1,0 +1,34 @@
+# One project, several engines. The target decides where tables land (ADR 0001):
+#   duckdb     local file, raw from local Parquet. Used in pull requests: free, no cloud access.
+#   duckdb_aws DuckDB on the CI runner reading the same raw Parquet from S3. Its marts are diffed
+#              against the Iceberg tables Athena wrote (compare/engines.py).
+#   athena     Amazon Athena writing Iceberg tables into S3 Tables (namespace athena_*).
+energy_lakehouse:
+  target: duckdb
+  outputs:
+    duckdb:
+      type: duckdb
+      path: "{{ env_var('DUCKDB_PATH', 'target/local.duckdb') }}"
+      schema: duckdb
+      threads: 4
+    duckdb_aws:
+      type: duckdb
+      path: "{{ env_var('DUCKDB_PATH', 'target/aws.duckdb') }}"
+      schema: duckdb
+      threads: 4
+      extensions: [httpfs, aws]
+      secrets:
+        - type: s3
+          provider: credential_chain
+          region: "{{ env_var('AWS_REGION', 'eu-west-1') }}"
+    athena:
+      type: athena
+      region_name: "{{ env_var('AWS_REGION', 'eu-west-1') }}"
+      database: awsdatacatalog
+      schema: athena
+      work_group: "{{ env_var('ATHENA_WORKGROUP', 'dbt-iceberg-me') }}"
+      s3_staging_dir: "s3://{{ env_var('LAKE_BUCKET', 'unset') }}/athena-results/"
+      s3_data_dir: "s3://{{ env_var('LAKE_BUCKET', 'unset') }}/dbt-tmp/"
+      s3_tmp_table_dir: "s3://{{ env_var('LAKE_BUCKET', 'unset') }}/dbt-tmp/"
+      threads: 4
+      num_retries: 2

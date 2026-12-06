@@ -1,0 +1,26 @@
+name: energy_lakehouse
+version: "0.1.0"
+config-version: 2
+profile: energy_lakehouse
+
+model-paths: [models]
+macro-paths: [macros]
+test-paths: [tests]
+target-path: target
+clean-targets: [target]
+
+models:
+  energy_lakehouse:
+    # Athena writes Iceberg into the S3 Tables bucket; dbt-athena recognises it from the database
+    # name (s3tablescatalog/<bucket>). DuckDB ignores table_type and writes to its own file.
+    # No catalogs.yml: v2 would also be read by dbt-duckdb, which rejects it (docs/engine-differences.md).
+    +database: "{{ ('s3tablescatalog/' ~ env_var('TABLE_BUCKET', 'dbt-iceberg-me-tables')) if target.type == 'athena' else target.database }}"
+    +table_type: iceberg
+    staging:
+      +materialized: ephemeral
+    intermediate:
+      +materialized: table
+      +schema: core
+    marts:
+      +materialized: table
+      +schema: marts

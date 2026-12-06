@@ -1,0 +1,19 @@
+# Countries in scope. One weather point per country (a documented simplification, ADR 0003).
+# bzn = day-ahead bidding zone on Energy-Charts. Prices are kept only when the API states a
+# CC BY 4.0 licence for that zone; the rest is dropped at ingestion (ADR 0004).
+countries:
+  de: { name: Germany, bzn: DE-LU, lat: 51.2, lon: 10.4 }
+  fr: { name: France, bzn: FR, lat: 46.6, lon: 2.4 }
+  nl: { name: Netherlands, bzn: NL, lat: 52.2, lon: 5.3 }
+  pl: { name: Poland, bzn: PL, lat: 52.0, lon: 19.4 }
+  at: { name: Austria, bzn: AT, lat: 47.6, lon: 14.1 }
+  es: { name: Spain, bzn: ES, lat: 40.2, lon: -3.7 }
+
+backfill_start: "2024-01-01"
+# Daily runs reload a rolling window; staging keeps the latest ingested value per key.
+rolling_window_days: 7
+
+weather_variables: [wind_speed_100m, shortwave_radiation, temperature_2m, cloud_cover]
+
+# Energy-Charts allows about 2 requests per minute per endpoint and IP.
+energy_charts_min_interval_s: 31

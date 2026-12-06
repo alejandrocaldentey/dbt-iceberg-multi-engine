@@ -1,0 +1,94 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 5 * * *" # daily rolling-window load and engine comparison
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: window = last 7 days; backfill = since 2024-01-01 (about 10 minutes of rate-limited calls)
+        type: choice
+        options: [window, backfill]
+        default: window
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Pull requests never touch AWS: unit tests and the full dbt build on DuckDB with fixture data.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev]"
+      - run: ruff check . && ruff format --check .
+      - run: pytest
+      - name: dbt build on DuckDB (fixture data, no cloud)
+        working-directory: transform
+        env:
+          DBT_PROFILES_DIR: .
+          RAW_PATH: ${{ github.workspace }}/tests/fixtures/raw
+        run: dbt build --target duckdb
+      - name: CloudFormation template lint
+        run: pip install cfn-lint && cfn-lint infra/bootstrap.yaml
+
+  lakehouse:
+    # main only: OIDC role, live load to S3, both engines, parity and cost (ADR 0001, 0002).
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request' && vars.AWS_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    concurrency: lakehouse
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AWS_REGION: eu-west-1
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      LAKE_BUCKET: dbt-iceberg-me-${{ vars.AWS_ACCOUNT_ID }}-eu-west-1
+      TABLE_BUCKET: dbt-iceberg-me-tables
+      ATHENA_WORKGROUP: dbt-iceberg-me
+      DBT_PROFILES_DIR: .
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[dev,aws]"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/dbt-iceberg-me-github-ci
+          aws-region: eu-west-1
+      - name: Load raw data to S3 (live APIs)
+        run: python -m ingestion.run --mode "${{ inputs.mode || 'window' }}" --out "s3://$LAKE_BUCKET/raw"
+      - name: Mark run start
+        run: echo "RUN_STARTED=$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" >> "$GITHUB_ENV"
+      - name: Athena - register raw tables
+        working-directory: transform
+        run: dbt run-operation create_raw_tables --target athena
+      - name: Athena - dbt build into S3 Tables (Iceberg)
+        working-directory: transform
+        run: |
+          dbt build --target athena
+          mkdir -p ../results && cp target/run_results.json ../results/run_results_athena.json
+      - name: DuckDB - dbt build from the same raw in S3
+        working-directory: transform
+        env:
+          RAW_PATH: s3://${{ env.LAKE_BUCKET }}/raw
+        run: |
+          dbt build --target duckdb_aws
+          cp target/run_results.json ../results/run_results_duckdb.json
+      - name: Compare engines (parity, speed, cost)
+        run: python -m compare.engines --since "$RUN_STARTED" --out results
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-comparison
+          path: |
+            results/
+            target/ingest_report.json

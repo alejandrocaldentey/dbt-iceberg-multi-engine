@@ -1,0 +1,20 @@
+version: 2
+
+sources:
+  - name: raw
+    description: Append-only raw Parquet landed by ingestion/run.py (ADR 0003).
+    database: "{{ 'awsdatacatalog' if target.type == 'athena' else target.database }}"
+    schema: "{{ 'dbt_iceberg_me_raw' if target.type == 'athena' else 'raw' }}"
+    tables:
+      - name: power
+        description: Energy-Charts public net generation and load, 15-minute, MW, one row per production type.
+        config:
+          external_location: "read_parquet('{{ env_var('RAW_PATH', '../data/raw') }}/power/*.parquet')"
+      - name: price
+        description: Energy-Charts day-ahead prices, EUR/MWh. Only zones with a CC BY 4.0 licence (ADR 0004).
+        config:
+          external_location: "read_parquet('{{ env_var('RAW_PATH', '../data/raw') }}/price/*.parquet')"
+      - name: weather
+        description: Open-Meteo hourly weather at one representative point per country.
+        config:
+          external_location: "read_parquet('{{ env_var('RAW_PATH', '../data/raw') }}/weather/*.parquet')"

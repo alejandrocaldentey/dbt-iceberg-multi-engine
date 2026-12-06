@@ -15,6 +15,22 @@ cost. See the thesis and hypotheses in [ADR 0001](docs/adr/0001-engine-portabili
 The business vehicle: **when wind and sun cover more of the load, how much cheaper is power, and
 which hours should an energy-intensive plant shift its consumption to?**
 
+## Why this stack
+
+| Layer | Choice | Why | Main alternative and why not |
+|---|---|---|---|
+| Table format | **Apache Iceberg** | Open spec that turns Parquet files into real tables (transactions, schema evolution, time travel) readable by many engines. The format AWS, Snowflake, Google and Databricks all support | Delta Lake: used in case 1 (Fabric), strongest inside the Databricks/Microsoft ecosystem |
+| Storage + catalog | **Amazon S3 Tables** | Managed Iceberg: AWS runs compaction and snapshot clean-up | Self-managed Iceberg on S3 + Glue: same format, but table maintenance is on you |
+| Prod engine | **Amazon Athena** | Serverless, zero idle cost, pay per byte scanned | Glue/Spark or EMR: start-up time and per-hour minimums are heavy for a small daily load |
+| Dev/CI engine | **DuckDB** | Free, embedded, runs the same SQL on a CI runner with no cloud access | Running Athena on every pull request: costs money and needs cloud credentials |
+| Transformation | **dbt** | Versioned SQL, tests and lineage that run unchanged on both engines; asked for in about 20% of data job offers we track | Plain SQL scripts or stored procedures: no tests, no lineage, tied to one engine |
+| Infra + CI | **CloudFormation + GitHub Actions (OIDC)** | One stack, no stored AWS keys | Terraform: better for many environments, overkill for one stack |
+
+Why two engines at all: the case asks whether the engine still matters once tables are open.
+You can only answer that by running both on the same data and diffing the result. In a real
+team the pattern is the same minus the duplicate prod build: DuckDB for development and tests,
+the cloud engine for production.
+
 ## Architecture
 
 ```mermaid

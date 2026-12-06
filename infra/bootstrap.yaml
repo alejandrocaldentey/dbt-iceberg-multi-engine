@@ -1,0 +1,210 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >
+  dbt-iceberg-multi-engine bootstrap (ADR 0002). One stack holds everything the
+  case needs on AWS: a cost guardrail, a raw/landing bucket, an S3 Tables bucket
+  (managed Apache Iceberg), an Athena workgroup with a per-query scan limit, and
+  a role that GitHub Actions assumes through OIDC (no stored AWS keys).
+
+Parameters:
+  Project:
+    Type: String
+    Default: dbt-iceberg-me
+    AllowedPattern: "[a-z0-9-]{3,40}"
+  GitHubOwner:
+    Type: String
+    Default: alejandrocaldentey
+  GitHubRepo:
+    Type: String
+    Default: dbt-iceberg-multi-engine
+  CreateOidcProvider:
+    Type: String
+    Default: "true"
+    AllowedValues: ["true", "false"]
+    Description: Set to false if the account already has the GitHub OIDC provider.
+  BudgetEmail:
+    Type: String
+    Default: alejandro@datalethia.com
+  MonthlyBudgetUsd:
+    Type: Number
+    Default: 10
+  MaxBytesScannedPerQuery:
+    Type: Number
+    Default: 1073741824 # 1 GB; Athena refuses any query that would scan more
+    MinValue: 10000000
+
+Conditions:
+  MakeOidcProvider: !Equals [!Ref CreateOidcProvider, "true"]
+
+Resources:
+  # --- Cost guardrail -------------------------------------------------------
+  MonthlyBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: !Sub "${Project}-monthly"
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: !Ref MonthlyBudgetUsd, Unit: USD }
+      NotificationsWithSubscribers:
+        - Notification:
+            NotificationType: ACTUAL
+            ComparisonOperator: GREATER_THAN
+            Threshold: 50
+            ThresholdType: PERCENTAGE
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref BudgetEmail }]
+        - Notification:
+            NotificationType: FORECASTED
+            ComparisonOperator: GREATER_THAN
+            Threshold: 100
+            ThresholdType: PERCENTAGE
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref BudgetEmail }]
+
+  # --- Storage ----------------------------------------------------------------
+  LakeBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketName: !Sub "${Project}-${AWS::AccountId}-${AWS::Region}"
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 }
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-athena-results
+            Status: Enabled
+            Prefix: athena-results/
+            ExpirationInDays: 7
+          - Id: expire-dbt-tmp
+            Status: Enabled
+            Prefix: dbt-tmp/
+            ExpirationInDays: 2
+
+  TableBucket:
+    Type: AWS::S3Tables::TableBucket
+    Properties:
+      TableBucketName: !Sub "${Project}-tables"
+
+  # --- Query engine -----------------------------------------------------------
+  AthenaWorkGroup:
+    Type: AWS::Athena::WorkGroup
+    Properties:
+      Name: !Ref Project
+      RecursiveDeleteOption: true
+      WorkGroupConfiguration:
+        EnforceWorkGroupConfiguration: true
+        PublishCloudWatchMetricsEnabled: true
+        BytesScannedCutoffPerQuery: !Ref MaxBytesScannedPerQuery
+        EngineVersion: { SelectedEngineVersion: "Athena engine version 3" }
+        ResultConfiguration:
+          OutputLocation: !Sub "s3://${LakeBucket}/athena-results/"
+
+  # --- CI identity (OIDC, no long-lived keys) ---------------------------------
+  GitHubOidcProvider:
+    Type: AWS::IAM::OIDCProvider
+    Condition: MakeOidcProvider
+    Properties:
+      Url: https://token.actions.githubusercontent.com
+      ClientIdList: [sts.amazonaws.com]
+
+  CiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Project}-github-ci"
+      MaxSessionDuration: 3600
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal:
+              Federated: !Sub "arn:aws:iam::${AWS::AccountId}:oidc-provider/token.actions.githubusercontent.com"
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+              # Only the main branch gets AWS credentials. Pull requests run on DuckDB with no cloud access.
+              StringLike:
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubOwner}/${GitHubRepo}:ref:refs/heads/main"
+      Policies:
+        - PolicyName: lakehouse
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Sid: Athena
+                Effect: Allow
+                Action:
+                  - athena:StartQueryExecution
+                  - athena:StopQueryExecution
+                  - athena:GetQueryExecution
+                  - athena:GetQueryResults
+                  - athena:BatchGetQueryExecution
+                  - athena:GetWorkGroup
+                  - athena:GetDataCatalog
+                  - athena:ListDataCatalogs
+                  - athena:ListDatabases
+                  - athena:GetDatabase
+                  - athena:ListTableMetadata
+                  - athena:GetTableMetadata
+                Resource:
+                  - !Sub "arn:aws:athena:${AWS::Region}:${AWS::AccountId}:workgroup/${Project}"
+                  - !Sub "arn:aws:athena:${AWS::Region}:${AWS::AccountId}:datacatalog/*"
+              - Sid: GlueCatalog
+                Effect: Allow
+                Action:
+                  - glue:GetCatalog
+                  - glue:GetCatalogs
+                  - glue:GetDatabase
+                  - glue:GetDatabases
+                  - glue:CreateDatabase
+                  - glue:UpdateDatabase
+                  - glue:DeleteDatabase
+                  - glue:GetTable
+                  - glue:GetTables
+                  - glue:CreateTable
+                  - glue:UpdateTable
+                  - glue:DeleteTable
+                  - glue:GetPartition
+                  - glue:GetPartitions
+                  - glue:BatchCreatePartition
+                  - glue:BatchDeletePartition
+                Resource:
+                  - !Sub "arn:aws:glue:${AWS::Region}:${AWS::AccountId}:catalog"
+                  - !Sub "arn:aws:glue:${AWS::Region}:${AWS::AccountId}:catalog/s3tablescatalog"
+                  - !Sub "arn:aws:glue:${AWS::Region}:${AWS::AccountId}:catalog/s3tablescatalog/*"
+                  - !Sub "arn:aws:glue:${AWS::Region}:${AWS::AccountId}:database/*"
+                  - !Sub "arn:aws:glue:${AWS::Region}:${AWS::AccountId}:table/*"
+              - Sid: S3Tables
+                Effect: Allow
+                Action: s3tables:*
+                Resource:
+                  - !GetAtt TableBucket.TableBucketARN
+                  - !Sub "${TableBucket.TableBucketARN}/*"
+              - Sid: LakeBucket
+                Effect: Allow
+                Action: [s3:GetObject, s3:PutObject, s3:DeleteObject, s3:AbortMultipartUpload]
+                Resource: !Sub "arn:aws:s3:::${LakeBucket}/*"
+              - Sid: LakeBucketList
+                Effect: Allow
+                Action: [s3:ListBucket, s3:GetBucketLocation, s3:ListBucketMultipartUploads]
+                Resource: !Sub "arn:aws:s3:::${LakeBucket}"
+              - Sid: LakeFormationVending
+                Effect: Allow
+                Action: lakeformation:GetDataAccess
+                Resource: "*"
+              - Sid: ReadOwnCostForTheCostModel
+                Effect: Allow
+                Action: [ce:GetCostAndUsage]
+                Resource: "*"
+
+Outputs:
+  CiRoleArn:
+    Value: !GetAtt CiRole.Arn
+  LakeBucketName:
+    Value: !Ref LakeBucket
+  TableBucketArn:
+    Value: !GetAtt TableBucket.TableBucketARN
+  AthenaWorkGroup:
+    Value: !Ref AthenaWorkGroup

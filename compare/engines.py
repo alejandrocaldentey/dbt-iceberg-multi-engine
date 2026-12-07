@@ -77,6 +77,14 @@ def athena_cost(queries: list[dict]) -> dict:
     }
 
 
+def safe_athena_cost(workgroup: str, since: datetime, region: str) -> dict:
+    """Cost is reported, never allowed to hide a parity result."""
+    try:
+        return athena_cost(athena_queries(workgroup, since, region))
+    except Exception as exc:  # noqa: BLE001
+        return {"error": f"{type(exc).__name__}: {exc}"[:300], "usd": None}
+
+
 def dbt_timing(run_results: Path) -> dict:
     data = json.loads(run_results.read_text())
     return {
@@ -160,8 +168,8 @@ def main() -> None:
         "parity": parity(args.duckdb_path, arn, args.athena_namespace, args.local_schema),
         "athena": {
             "dbt": dbt_timing(out / "run_results_athena.json"),
-            "cost": athena_cost(
-                athena_queries(os.environ.get("ATHENA_WORKGROUP", "dbt-iceberg-me"), since, region)
+            "cost": safe_athena_cost(
+                os.environ.get("ATHENA_WORKGROUP", "dbt-iceberg-me"), since, region
             ),
         },
         "duckdb": {"dbt": dbt_timing(out / "run_results_duckdb.json"), "cost": {"usd": 0.0}},
@@ -184,6 +192,8 @@ def main() -> None:
         (
             f"- Athena: {a['cost']['queries']} queries, {a['cost']['scanned_mb']} MB scanned, "
             f"{a['cost']['billed_mb']} MB billed, USD {a['cost']['usd']}"
+            if "error" not in a["cost"]
+            else f"- Athena cost not available: {a['cost']['error']}"
         ),
     ]
     summary = "\n".join(lines)

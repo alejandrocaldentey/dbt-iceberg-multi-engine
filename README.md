@@ -2,6 +2,9 @@
 
 > **Status: 🚧 work in progress.** Case 2 of an innovation series on data architectures. The DuckDB
 > path runs in CI; the AWS path (Athena + S3 Tables) is being deployed.
+>
+> Previous case: [fabric-lakehouse-food-prices](https://github.com/alejandrocaldentey/fabric-lakehouse-food-prices)
+> (Microsoft Fabric) and its [dashboard](https://github.com/alejandrocaldentey/fabric-lakehouse-food-prices-dashboard).
 
 ## The question
 

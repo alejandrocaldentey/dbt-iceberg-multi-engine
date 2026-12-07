@@ -81,7 +81,7 @@ jobs:
         env:
           RAW_PATH: s3://${{ env.LAKE_BUCKET }}/raw
         run: |
-          dbt build --target duckdb_aws
+          dbt build --target duckdb_aws --no-partial-parse
           cp target/run_results.json ../results/run_results_duckdb.json
       - name: Compare engines (parity, speed, cost)
         run: python -m compare.engines --since "$RUN_STARTED" --out results

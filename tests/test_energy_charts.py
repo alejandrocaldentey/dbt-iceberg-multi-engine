@@ -46,3 +46,29 @@ def test_live_public_power_and_licence():
     assert ec.fetch_power(session, "de", "2025-01-01", "2025-01-01")
     _, decision = ec.fetch_price(session, "es", "ES", "2025-01-01", "2025-01-01")
     assert decision["published"] is False
+
+
+def test_session_retries_dropped_connections(monkeypatch):
+    calls = {"n": 0}
+
+    class Resp:
+        status_code = 200
+        headers: dict = {}  # noqa: RUF012
+
+        def raise_for_status(self):
+            pass
+
+        def json(self):
+            return {"ok": True}
+
+    def flaky_get(*args, **kwargs):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ec.requests.ConnectionError("dropped")
+        return Resp()
+
+    monkeypatch.setattr(ec.time, "sleep", lambda s: None)
+    session = ec.RateLimitedSession(min_interval_s=0)
+    monkeypatch.setattr(session._session, "get", flaky_get)
+    assert session.get_json("price", {}) == {"ok": True}
+    assert calls["n"] == 2

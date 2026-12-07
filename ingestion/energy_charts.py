@@ -20,7 +20,7 @@ class RateLimitedSession:
     """Spaces calls to the same endpoint and honours Retry-After on HTTP 429."""
 
     min_interval_s: float = 31.0
-    max_retries: int = 5
+    max_retries: int = 6
     _last_call: dict[str, float] = field(default_factory=dict)
     _session: requests.Session = field(default_factory=requests.Session)
 
@@ -30,15 +30,20 @@ class RateLimitedSession:
             if wait > 0:
                 time.sleep(wait)
             self._last_call[endpoint] = time.monotonic()
-            resp = self._session.get(f"{BASE_URL}/{endpoint}", params=params, timeout=120)
-            if resp.status_code == 429:
+            try:
+                resp = self._session.get(f"{BASE_URL}/{endpoint}", params=params, timeout=120)
+            except (requests.ConnectionError, requests.Timeout):
+                # The API sometimes drops connections from shared CI IPs: back off and retry.
+                time.sleep(30 * (attempt + 1))
+                continue
+            if resp.status_code == 429 or resp.status_code >= 500:
                 time.sleep(float(resp.headers.get("Retry-After", 60)) + 1)
                 continue
             if resp.status_code == 404:
                 return {}
             resp.raise_for_status()
             return resp.json()
-        raise RuntimeError(f"{endpoint} still rate limited after {self.max_retries} attempts")
+        raise RuntimeError(f"{endpoint} failed after {self.max_retries} attempts")
 
 
 def parse_public_power(payload: dict, country: str) -> list[dict]:

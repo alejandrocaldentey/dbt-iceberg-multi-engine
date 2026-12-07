@@ -81,3 +81,5 @@ cd transform && DBT_PROFILES_DIR=. dbt build --target duckdb
 - Day-ahead prices: Energy-Charts, CC BY 4.0 from Bundesnetzagentur | SMARD.de for DE-LU, FR, NL,
   PL and AT. Zones with a closed licence (e.g. Spain) are dropped at ingestion ([ADR 0004](docs/adr/0004-licence-aware-ingestion.md)).
 - Weather: [Open-Meteo](https://open-meteo.com), CC BY 4.0, non-commercial use.
+- `tests/fixtures/raw` holds one week for two countries so pull requests run offline. Every published
+  result comes from live ingestion.

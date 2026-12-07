@@ -1,7 +1,7 @@
 # dbt + Apache Iceberg on AWS: is the query engine a commodity?
 
-> **Status: 🚧 work in progress.** Case 2 of an innovation series on data architectures. The DuckDB
-> path runs in CI; the AWS path (Athena + S3 Tables) is being deployed.
+> **Status: 🚧 work in progress.** Case 2 of an innovation series on data architectures. Both
+> engines run on every main build against live data (2024 to today) and are diffed row by row.
 >
 > Previous case: [fabric-lakehouse-food-prices](https://github.com/alejandrocaldentey/fabric-lakehouse-food-prices)
 > (Microsoft Fabric) and its [dashboard](https://github.com/alejandrocaldentey/fabric-lakehouse-food-prices-dashboard).
@@ -17,6 +17,26 @@ cost. See the thesis and hypotheses in [ADR 0001](docs/adr/0001-engine-portabili
 
 The business vehicle: **when wind and sun cover more of the load, how much cheaper is power, and
 which hours should an energy-intensive plant shift its consumption to?**
+
+## Results so far (7 Dec 2026, full history 2024-01-01 → 2026-12-06)
+
+| | DuckDB (CI runner) | Amazon Athena → S3 Tables |
+|---|---|---|
+| Marts identical? | reference | ✅ 4 of 4 (127,896 hourly rows), exact on keys and discrete columns, floats within 1e-9 |
+| `dbt build` time | **7.5 s** | 45.0 s |
+| Cost per run | USD 0 | **USD 0.00086**: 27 queries, 52 MB scanned, **180 MB billed** |
+
+What the numbers say about the three hypotheses of [ADR 0001](docs/adr/0001-engine-portability-on-iceberg.md):
+
+1. **Parity — yes, with a condition.** The first full-history comparison *failed*: same SQL, same
+   data, 129 vs 128 negative-price hours, because the engines add floats in a different order.
+   Parity holds once values are rounded where they are born and ranks are not materialised
+   ([finding #9](docs/engine-differences.md)). "Portable SQL" is not the same as "portable results".
+2. **Cost — confirmed.** At this size 71% of Athena's bill is the 10 MB minimum per query (99% on a
+   7-day run). The bill follows the number of queries dbt sends, not the data.
+3. **Friction — partly refuted.** Engine-specific SQL fits in one macro file, but the tooling around
+   it did not: catalogs.yml, namespaces, table locations and OIDC subjects took more work than the SQL
+   ([9 findings](docs/engine-differences.md)).
 
 ## Why this stack
 

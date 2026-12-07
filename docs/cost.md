@@ -11,3 +11,13 @@ Athena queries of the run, the bytes scanned, the bytes billed and the cost in U
 | DuckDB on the GitHub runner | USD 0 (public repository) | https://docs.github.com/en/billing |
 
 Guardrails: USD 10 monthly budget with alerts, and a 1 GB scan limit per Athena query.
+
+## Measured (7 Dec 2026)
+
+| Run | Athena queries | Scanned | Billed | Share of bill from the 10 MB minimum | USD |
+|---|---|---|---|---|---|
+| 7-day window | 27 | 1.8 MB | 180 MB | 99% | 0.00086 |
+| Full history 2024-2026 | 27 | 52 MB | 180 MB | 71% | 0.00086 |
+
+A daily run costs about USD 0.03 a month in Athena. Storage and S3 Tables maintenance are read
+from Cost Explorer once the first month closes.

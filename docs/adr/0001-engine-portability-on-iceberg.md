@@ -1,6 +1,6 @@
 # ADR 0001 — One dbt project, two engines, the same Iceberg tables
 
-- **Status:** Proposed — awaiting sign-off by Alejandro Caldentey
+- **Status:** Proposed — awaiting sign-off by Alejandro Caldentey. First results in the README (7 Dec 2026).
 - **Date:** 2026-12-06
 - **Deciders:** Alejandro Caldentey
 

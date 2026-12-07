@@ -1,7 +1,9 @@
 -- One row per country and hour: load, generation mix, day-ahead price and weather.
 with power as (select * from {{ ref('int_power_hourly') }}),
 price as (
-    select country, hour_epoch, avg(eur_mwh) as price_eur_mwh, count(*) as price_points
+    -- Rounded to the business precision: the engines sum floats in a different order, and a
+    -- -0.0000000000001 average must not count as a negative-price hour (engine-differences #9).
+    select country, hour_epoch, round(avg(eur_mwh), 4) as price_eur_mwh, count(*) as price_points
     from {{ ref('stg_price') }}
     group by country, hour_epoch
 ),
@@ -21,7 +23,7 @@ select
     power.nuclear_mw,
     power.fossil_mw,
     power.hydro_mw,
-    case when power.load_mw > 0 then (power.wind_mw + power.solar_mw) / power.load_mw end
+    case when power.load_mw > 0 then round((power.wind_mw + power.solar_mw) / power.load_mw, 6) end
         as wind_solar_share,
     power.renewable_share_load_pct,
     price.price_eur_mwh,

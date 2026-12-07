@@ -8,7 +8,8 @@
 One stack (`infra/bootstrap.yaml`) holds a USD 10 monthly budget with e-mail alerts, a raw bucket,
 an S3 table bucket, an Athena workgroup with a 1 GB scan limit per query and an IAM role that
 GitHub Actions assumes through OIDC. The trust policy only accepts tokens from the `main` branch of
-this repository; pull requests have no AWS access at all. The S3 Tables integration with the Glue
+this repository, matched on GitHub's immutable owner and repository ids
+(`repo:alejandrocaldentey@161498170/dbt-iceberg-multi-engine@1485770164:ref:refs/heads/main`); pull requests have no AWS access at all. The S3 Tables integration with the Glue
 Data Catalog uses **IAM access control**, not Lake Formation: one engine team, no fine-grained grants
 needed, fewer moving parts (Lake Formation can be switched on later).
 

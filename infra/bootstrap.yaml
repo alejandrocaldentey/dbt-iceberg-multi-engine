@@ -16,6 +16,14 @@ Parameters:
   GitHubRepo:
     Type: String
     Default: dbt-iceberg-multi-engine
+  # Repositories created after 2026-07-15 get an OIDC subject with immutable ids:
+  # repo:<owner>@<owner_id>/<repo>@<repo_id>:... A repository recreated under the same name cannot assume the role.
+  GitHubOwnerId:
+    Type: String
+    Default: "161498170"
+  GitHubRepoId:
+    Type: String
+    Default: "1485770164"
   CreateOidcProvider:
     Type: String
     Default: "true"
@@ -127,7 +135,7 @@ Resources:
                 token.actions.githubusercontent.com:aud: sts.amazonaws.com
               # Only the main branch gets AWS credentials. Pull requests run on DuckDB with no cloud access.
               StringLike:
-                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubOwner}/${GitHubRepo}:ref:refs/heads/main"
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubOwner}@${GitHubOwnerId}/${GitHubRepo}@${GitHubRepoId}:ref:refs/heads/main"
       Policies:
         - PolicyName: lakehouse
           PolicyDocument:

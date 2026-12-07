@@ -5,7 +5,7 @@ difference or a tooling gap.
 
 | # | Where | What broke | Fix | Kind |
 |---|---|---|---|---|
-| 1 | dbt config | `catalogs.yml` v2 is read by every adapter in the project. dbt-duckdb 1.11 rejects it, so a project that targets both engines cannot use it. | Route Athena to S3 Tables through the model `database` (`s3tablescatalog/<bucket>`), which dbt-athena recognises, in `dbt_project.yml`. No catalogs.yml. | Tooling gap |
+| 1 | dbt config | dbt-athena only omits the table location in CTAS (S3 Tables rejects one: *Table location can not be specified for tables hosted in S3 table buckets*) when the model resolves to an S3 Tables **catalog integration** in `catalogs.yml`. But `catalogs.yml` is read by every adapter, and dbt-duckdb 1.11 rejects it (*Catalog type is not supported*, v1 format; v2 fails to load). | `catalogs.athena.yml` is copied into place for the Athena steps only, and `catalog_name` comes from an env var that is empty for DuckDB. First real error on AWS. | Tooling gap |
 | 2 | Timestamps | Athena's `from_unixtime` returns a zoned timestamp; Iceberg on Athena wants `timestamp(6)` without zone. DuckDB's `to_timestamp` returns `TIMESTAMPTZ`. | `epoch_to_ts` macro, one line per engine. Keys use epoch integers so they match byte for byte. | Engine difference |
 | 3 | S3 Tables DDL | No `ALTER TABLE ... RENAME`: dbt drops and recreates tables (no atomic swap) and cannot `--full-refresh` incremental models. | Tables, not incremental, for now ([ADR 0003](adr/0003-append-only-raw-rolling-window.md)). | Storage limitation |
 | 4 | dbt config | `config(**macro())` is rejected: dbt parses inline config statically. | Engine routing moved to `dbt_project.yml`. | Tooling gap |

@@ -16,6 +16,10 @@ models:
     # No catalogs.yml: v2 would also be read by dbt-duckdb, which rejects it (docs/engine-differences.md).
     +database: "{{ ('s3tablescatalog/' ~ env_var('TABLE_BUCKET', 'dbt-iceberg-me-tables')) if target.type == 'athena' else target.database }}"
     +table_type: iceberg
+    # CTAS only omits the table location (S3 Tables rejects one) when the model resolves to an
+    # S3 Tables catalog integration. That needs catalogs.yml, which dbt-duckdb rejects, so CI
+    # copies catalogs.athena.yml into place for the Athena step only (docs/engine-differences.md #1).
+    +catalog_name: "{{ env_var('DBT_CATALOG', '') }}"
     staging:
       +materialized: ephemeral
     intermediate:

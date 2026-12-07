@@ -1,0 +1,10 @@
+catalogs:
+  - name: s3_tables
+    active_write_integration: s3_tables_athena
+    write_integrations:
+      - name: s3_tables_athena
+        catalog_type: s3_tables
+        table_format: iceberg
+        file_format: parquet
+        adapter_properties:
+          catalog_database: s3tablescatalog/dbt-iceberg-me-tables

@@ -124,7 +124,22 @@ def compare_tables(con, local_schema: str, remote_schema: str) -> dict:
         only_remote = count(
             f"select count(*) from (select {exprs} from {remote} except select {exprs} from {local})"
         )
+        sample = {}
+        if only_local or only_remote:
+            sample = {
+                "duckdb": con.execute(
+                    f"select {exprs} from {local} except select {exprs} from {remote} limit 3"
+                ).fetchall(),
+                "athena": con.execute(
+                    f"select {exprs} from {remote} except select {exprs} from {local} limit 3"
+                ).fetchall(),
+                "columns": [c for c, _ in cols],
+            }
         report[table] = {
+            "sample_differences": {
+                k: [list(map(str, r)) for r in v] if k != "columns" else v
+                for k, v in sample.items()
+            },
             "rows_duckdb": n_local,
             "rows_athena": n_remote,
             "rows_only_in_duckdb": only_local,
@@ -196,6 +211,13 @@ def main() -> None:
             else f"- Athena cost not available: {a['cost']['error']}"
         ),
     ]
+    for t, r in result["parity"].items():
+        if not r["identical"] and r.get("sample_differences"):
+            lines += ["", f"<details><summary>{t}: sample differences</summary>", "", "```"]
+            lines += [", ".join(r["sample_differences"]["columns"])]
+            lines += ["duckdb: " + ", ".join(row) for row in r["sample_differences"]["duckdb"]]
+            lines += ["athena: " + ", ".join(row) for row in r["sample_differences"]["athena"]]
+            lines += ["```", "</details>"]
     summary = "\n".join(lines)
     print(summary)
     if os.environ.get("GITHUB_STEP_SUMMARY"):

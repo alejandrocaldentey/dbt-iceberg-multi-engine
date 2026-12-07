@@ -86,42 +86,36 @@ def dbt_timing(run_results: Path) -> dict:
     }
 
 
-def parity(duckdb_path: str, table_bucket_arn: str, athena_namespace: str, local_schema: str):
-    con = duckdb.connect(duckdb_path, read_only=True)
-    for ext in ("aws", "httpfs", "iceberg"):
-        con.install_extension(ext)
-        con.load_extension(ext)
-    con.sql("create secret (type s3, provider credential_chain)")
-    con.sql(
-        f"attach '{table_bucket_arn}' as lake (type iceberg, endpoint_type s3_tables, read_only)"
-    )
+def compare_tables(con, local_schema: str, remote_schema: str) -> dict:
+    """Row-by-row diff of every mart in two schemas of one DuckDB connection."""
     report = {}
     for table in MARTS:
         local = f"{local_schema}.{table}"
-        remote = f"lake.{athena_namespace}.{table}"
+        remote = f"{remote_schema}.{table}"
         cols = [
             (r[0], r[1])
-            for r in con.sql(f"describe {local}").fetchall()
+            for r in con.execute(f"describe {local}").fetchall()
             if r[0] != "hour_utc"  # compared through hour_epoch; timestamp types differ by engine
         ]
+        numeric = ("DOUBLE", "FLOAT", "REAL")
+        exprs = ", ".join(
+            f"round(cast({c} as double), 6) as {c}"
+            if t.upper() in numeric or t.upper().startswith("DECIMAL")
+            else f"cast({c} as varchar) as {c}"
+            for c, t in cols
+        )
 
-        def norm(rel: str, cols: list[tuple[str, str]] = cols) -> str:
-            exprs = [
-                f"round(cast({c} as double), 6) as {c}"
-                if t.upper() in ("DOUBLE", "FLOAT", "DECIMAL") or t.upper().startswith("DECIMAL")
-                else f"cast({c} as varchar) as {c}"
-                for c, t in cols
-            ]
-            return f"select {', '.join(exprs)} from {rel}"
+        def count(sql: str) -> int:
+            return con.execute(sql).fetchone()[0]
 
-        n_local = con.sql(f"select count(*) from {local}").fetchone()[0]
-        n_remote = con.sql(f"select count(*) from {remote}").fetchone()[0]
-        only_local = con.sql(
-            f"select count(*) from ({norm(local)} except {norm(remote)})"
-        ).fetchone()[0]
-        only_remote = con.sql(
-            f"select count(*) from ({norm(remote)} except {norm(local)})"
-        ).fetchone()[0]
+        n_local = count(f"select count(*) from {local}")
+        n_remote = count(f"select count(*) from {remote}")
+        only_local = count(
+            f"select count(*) from (select {exprs} from {local} except select {exprs} from {remote})"
+        )
+        only_remote = count(
+            f"select count(*) from (select {exprs} from {remote} except select {exprs} from {local})"
+        )
         report[table] = {
             "rows_duckdb": n_local,
             "rows_athena": n_remote,
@@ -130,6 +124,19 @@ def parity(duckdb_path: str, table_bucket_arn: str, athena_namespace: str, local
             "identical": n_local == n_remote and only_local == 0 and only_remote == 0,
         }
     return report
+
+
+def parity(duckdb_path: str, table_bucket_arn: str, athena_namespace: str, local_schema: str):
+    """DuckDB reads Athena's Iceberg tables in S3 Tables and diffs them with its own marts."""
+    con = duckdb.connect(duckdb_path, read_only=True)
+    for ext in ("aws", "httpfs", "iceberg"):
+        con.install_extension(ext)
+        con.load_extension(ext)
+    con.execute("create secret (type s3, provider credential_chain)")
+    con.execute(
+        f"attach '{table_bucket_arn}' as lake (type iceberg, endpoint_type s3_tables, read_only)"
+    )
+    return compare_tables(con, local_schema, f"lake.{athena_namespace}")
 
 
 def main() -> None:

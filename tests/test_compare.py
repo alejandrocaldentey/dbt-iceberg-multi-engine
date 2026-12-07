@@ -1,4 +1,6 @@
-from compare.engines import MB, athena_cost, billed_bytes
+import duckdb
+
+from compare.engines import MARTS, MB, athena_cost, billed_bytes, compare_tables
 
 
 def test_small_dml_queries_are_billed_10_mb():
@@ -20,3 +22,16 @@ def test_athena_cost_reports_share_of_minimum():
     )
     assert cost["billed_mb"] == 10
     assert cost["share_of_bill_from_10mb_minimum"] == 0.9
+
+
+def test_compare_tables_flags_a_changed_row():
+    con = duckdb.connect()
+    for schema in ("a", "b"):
+        con.execute(f"create schema {schema}")
+        for table in MARTS:
+            con.execute(f"create table {schema}.{table} as select 'de' as country, 1.0 as v")
+    con.execute(f"update b.{MARTS[0]} set v = 2.0")
+    report = compare_tables(con, "a", "b")
+    assert report[MARTS[1]]["identical"] is True
+    assert report[MARTS[0]]["identical"] is False
+    assert report[MARTS[0]]["rows_only_in_athena"] == 1

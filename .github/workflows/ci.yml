@@ -68,6 +68,15 @@ jobs:
         run: python -m ingestion.run --mode "${{ inputs.mode || 'window' }}" --out "s3://$LAKE_BUCKET/raw"
       - name: Mark run start
         run: echo "RUN_STARTED=$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" >> "$GITHUB_ENV"
+      - name: S3 Tables - make sure the namespaces exist
+        # dbt-athena does not create S3 Tables namespaces (engine-differences #8).
+        run: |
+          ARN="arn:aws:s3tables:$AWS_REGION:$AWS_ACCOUNT_ID:bucket/$TABLE_BUCKET"
+          for ns in athena_core athena_marts; do
+            aws s3tables create-namespace --table-bucket-arn "$ARN" --namespace "$ns" 2>err.txt \
+              && echo "created $ns" \
+              || { grep -q ConflictException err.txt && echo "exists $ns" || { cat err.txt; exit 1; }; }
+          done
       # catalogs.yml only exists for the Athena steps: dbt-duckdb rejects it (engine-differences #1).
       - name: Athena - register raw tables
         working-directory: transform

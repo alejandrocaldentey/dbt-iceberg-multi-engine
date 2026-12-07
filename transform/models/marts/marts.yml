@@ -32,7 +32,14 @@ models:
         data_type: bigint
       - name: load_mw
         data_type: double
-        data_tests: [not_null]
+        description: >
+          Hourly average load. The 2024-2026 backfill showed 35 of ~154k hours without load from
+          the source; they are kept (generation and price are valid) and wind_solar_share is null.
+        data_tests:
+          - not_null:
+              config:
+                warn_if: ">0"
+                error_if: ">150" # 0.1% of the history: more means a source outage, not a gap
       - name: residual_load_mw
         data_type: double
       - name: wind_mw

@@ -13,3 +13,7 @@ difference or a tooling gap.
 | 6 | dbt contract | An enforced contract checks column names and types. Most types are written the same on both engines, but `hour_utc` is `timestamp` on DuckDB and `timestamp(6)` on Iceberg in Athena. | `data_type` chosen by target in `marts.yml`. Verified on DuckDB: a wrong type fails the build. Athena pending. | Engine difference |
 | 7 | CI identity | First AWS run failed: `Not authorized to perform sts:AssumeRoleWithWebIdentity`. New repositories get an OIDC subject with immutable owner and repository ids (`repo:owner@id/repo@id:...`); the trust policy expected names only. | Trust policy matches the id-based subject ([ADR 0002](adr/0002-aws-bootstrap.md)). Safer: a repository recreated under the same name cannot assume the role. | Platform change |
 | 8 | S3 Tables namespaces | `NOT_FOUND: Schema ... athena_core not found`: dbt-athena does not create the namespace in an S3 table bucket, as it does for Glue databases. | A CI step creates the namespaces with `aws s3tables create-namespace` (idempotent). | Tooling gap |
+
+## Data findings (not engine differences)
+
+- The 2024-2026 backfill has 35 hours without load (of ~154k). The `not_null` test now warns above 0 and fails above 150 (0.1%), so a real source outage still stops the build.

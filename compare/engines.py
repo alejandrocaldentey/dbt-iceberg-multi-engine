@@ -94,57 +94,65 @@ def dbt_timing(run_results: Path) -> dict:
     }
 
 
+KEYS = {
+    "fct_energy_hourly": ["energy_hour_id"],
+    "mart_price_by_renewables": ["country", "year", "share_band_pct"],
+    "mart_merit_order": ["country", "year"],
+    "mart_cheapest_hours": ["country", "month", "hour_of_day_utc"],
+}
+REL_TOL = 1e-9  # floats: engines sum in a different order (engine-differences #9)
+
+
 def compare_tables(con, local_schema: str, remote_schema: str) -> dict:
-    """Row-by-row diff of every mart in two schemas of one DuckDB connection."""
+    """Join each mart on its key. Discrete columns must match exactly; floats within REL_TOL."""
     report = {}
     for table in MARTS:
         local = f"{local_schema}.{table}"
         remote = f"{remote_schema}.{table}"
+        keys = KEYS[table]
         cols = [
-            (r[0], r[1])
+            (r[0], r[1].upper())
             for r in con.execute(f"describe {local}").fetchall()
-            if r[0] != "hour_utc"  # compared through hour_epoch; timestamp types differ by engine
+            if r[0] not in keys and r[0] != "hour_utc"  # timestamp types differ by engine
         ]
-        numeric = ("DOUBLE", "FLOAT", "REAL")
-        exprs = ", ".join(
-            f"round(cast({c} as double), 6) as {c}"
-            if t.upper() in numeric or t.upper().startswith("DECIMAL")
-            else f"cast({c} as varchar) as {c}"
-            for c, t in cols
-        )
+        on = " and ".join(f"cast(l.{k} as varchar) = cast(r.{k} as varchar)" for k in keys)
+        checks = []
+        for c, typ in cols:
+            if typ in ("DOUBLE", "FLOAT", "REAL") or typ.startswith("DECIMAL"):
+                checks.append(
+                    f"not (l.{c} is null and r.{c} is null) and (l.{c} is null or r.{c} is null "
+                    f"or abs(l.{c} - r.{c}) > {REL_TOL} * greatest(1, abs(l.{c})))"
+                )
+            else:
+                checks.append(f"cast(l.{c} as varchar) is distinct from cast(r.{c} as varchar)")
+        mismatch = " or ".join(f"({c})" for c in checks) or "false"
 
         def count(sql: str) -> int:
             return con.execute(sql).fetchone()[0]
 
         n_local = count(f"select count(*) from {local}")
         n_remote = count(f"select count(*) from {remote}")
-        only_local = count(
-            f"select count(*) from (select {exprs} from {local} except select {exprs} from {remote})"
-        )
-        only_remote = count(
-            f"select count(*) from (select {exprs} from {remote} except select {exprs} from {local})"
+        only_local = count(f"select count(*) from {local} l anti join {remote} r on {on}")
+        only_remote = count(f"select count(*) from {remote} r anti join {local} l on {on}")
+        differing = count(
+            f"select count(*) from {local} l join {remote} r on {on} where {mismatch}"
         )
         sample = {}
-        if only_local or only_remote:
-            sample = {
-                "duckdb": con.execute(
-                    f"select {exprs} from {local} except select {exprs} from {remote} limit 3"
-                ).fetchall(),
-                "athena": con.execute(
-                    f"select {exprs} from {remote} except select {exprs} from {local} limit 3"
-                ).fetchall(),
-                "columns": [c for c, _ in cols],
-            }
+        if differing:
+            names = [c for c, _ in cols]
+            rows = con.execute(
+                f"select {', '.join(f'l.{c}, r.{c}' for c in names)} "
+                f"from {local} l join {remote} r on {on} where {mismatch} limit 3"
+            ).fetchall()
+            sample = {"columns": names, "duckdb_vs_athena": [list(map(str, r)) for r in rows]}
         report[table] = {
-            "sample_differences": {
-                k: [list(map(str, r)) for r in v] if k != "columns" else v
-                for k, v in sample.items()
-            },
             "rows_duckdb": n_local,
             "rows_athena": n_remote,
-            "rows_only_in_duckdb": only_local,
-            "rows_only_in_athena": only_remote,
-            "identical": n_local == n_remote and only_local == 0 and only_remote == 0,
+            "keys_only_in_duckdb": only_local,
+            "keys_only_in_athena": only_remote,
+            "rows_with_different_values": differing,
+            "sample_differences": sample,
+            "identical": only_local == 0 and only_remote == 0 and differing == 0,
         }
     return report
 
@@ -212,11 +220,11 @@ def main() -> None:
         ),
     ]
     for t, r in result["parity"].items():
-        if not r["identical"] and r.get("sample_differences"):
+        if r.get("sample_differences"):
+            s = r["sample_differences"]
             lines += ["", f"<details><summary>{t}: sample differences</summary>", "", "```"]
-            lines += [", ".join(r["sample_differences"]["columns"])]
-            lines += ["duckdb: " + ", ".join(row) for row in r["sample_differences"]["duckdb"]]
-            lines += ["athena: " + ", ".join(row) for row in r["sample_differences"]["athena"]]
+            lines += ["columns (duckdb, athena pairs): " + ", ".join(s["columns"])]
+            lines += [", ".join(row) for row in s["duckdb_vs_athena"]]
             lines += ["```", "</details>"]
     summary = "\n".join(lines)
     print(summary)

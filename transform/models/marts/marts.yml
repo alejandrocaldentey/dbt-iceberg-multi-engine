@@ -78,5 +78,5 @@ models:
         data_tests: [not_null]
   - name: mart_cheapest_hours
     columns:
-      - name: price_rank_in_day
+      - name: avg_price_eur_mwh
         data_tests: [not_null]

@@ -21,6 +21,8 @@ dbt in 20% and Iceberg in only 2.5%: dbt and AWS are today's demand, Iceberg is 
 2. Cost: at small volumes Athena's bill is driven by the **number of queries** (10 MB minimum per
    query), not by data volume; DuckDB on a CI runner costs nothing extra.
 3. Friction: the engine-specific code fits in one macro file (`transform/macros/engine.sql`).
+4. Governance travels with the project: the same dbt model contract (column names and types) and
+   the same tests pass on both engines.
 
 ## Options considered
 

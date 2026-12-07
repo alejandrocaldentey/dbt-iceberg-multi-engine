@@ -10,3 +10,4 @@ difference or a tooling gap.
 | 3 | S3 Tables DDL | No `ALTER TABLE ... RENAME`: dbt drops and recreates tables (no atomic swap) and cannot `--full-refresh` incremental models. | Tables, not incremental, for now ([ADR 0003](adr/0003-append-only-raw-rolling-window.md)). | Storage limitation |
 | 4 | dbt config | `config(**macro())` is rejected: dbt parses inline config statically. | Engine routing moved to `dbt_project.yml`. | Tooling gap |
 | 5 | Billing | Athena bills every DML query at least 10 MB. A dbt build is dozens of small queries. | Measured on every run by `compare/engines.py` (hypothesis 2 of ADR 0001). | Pricing model |
+| 6 | dbt contract | An enforced contract checks column names and types. Most types are written the same on both engines, but `hour_utc` is `timestamp` on DuckDB and `timestamp(6)` on Iceberg in Athena. | `data_type` chosen by target in `marts.yml`. Verified on DuckDB: a wrong type fails the build. Athena pending. | Engine difference |

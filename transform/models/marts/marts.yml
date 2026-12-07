@@ -2,23 +2,64 @@ version: 2
 
 models:
   - name: fct_energy_hourly
-    description: One row per country and UTC hour. Grain enforced by a unique key.
+    description: One row per country and UTC hour. Grain and types enforced by a dbt model contract.
+    config:
+      contract:
+        enforced: true
     columns:
       - name: energy_hour_id
+        data_type: varchar
+        constraints: [{ type: not_null }]
         data_tests: [unique, not_null]
       - name: country
+        data_type: varchar
         data_tests:
           - not_null
           - accepted_values:
               arguments:
                 values: [de, fr, nl, pl, at, es]
+      - name: hour_epoch
+        data_type: bigint
       - name: hour_utc
+        # The one type that differs by engine: Iceberg on Athena stores timestamp(6).
+        data_type: "{{ 'timestamp(6)' if target.type == 'athena' else 'timestamp' }}"
         data_tests: [not_null]
+      - name: year
+        data_type: bigint
+      - name: month
+        data_type: bigint
+      - name: hour_of_day_utc
+        data_type: bigint
       - name: load_mw
+        data_type: double
         data_tests: [not_null]
+      - name: residual_load_mw
+        data_type: double
+      - name: wind_mw
+        data_type: double
+      - name: solar_mw
+        data_type: double
+      - name: nuclear_mw
+        data_type: double
+      - name: fossil_mw
+        data_type: double
+      - name: hydro_mw
+        data_type: double
       - name: wind_solar_share
+        data_type: double
+      - name: renewable_share_load_pct
+        data_type: double
       - name: price_eur_mwh
+        data_type: double
         description: Null where the zone's price licence is not open (Spain), see ADR 0004.
+      - name: wind_speed_100m
+        data_type: double
+      - name: shortwave_radiation
+        data_type: double
+      - name: temperature_2m
+        data_type: double
+      - name: cloud_cover
+        data_type: double
 
   - name: mart_price_by_renewables
     columns:

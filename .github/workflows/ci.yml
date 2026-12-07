@@ -68,14 +68,22 @@ jobs:
         run: python -m ingestion.run --mode "${{ inputs.mode || 'window' }}" --out "s3://$LAKE_BUCKET/raw"
       - name: Mark run start
         run: echo "RUN_STARTED=$(date -u +%Y-%m-%dT%H:%M:%S+00:00)" >> "$GITHUB_ENV"
+      # catalogs.yml only exists for the Athena steps: dbt-duckdb rejects it (engine-differences #1).
       - name: Athena - register raw tables
         working-directory: transform
-        run: dbt run-operation create_raw_tables --target athena
+        env:
+          DBT_CATALOG: s3_tables
+        run: |
+          cp catalogs.athena.yml catalogs.yml
+          dbt run-operation create_raw_tables --target athena --no-partial-parse
       - name: Athena - dbt build into S3 Tables (Iceberg)
         working-directory: transform
+        env:
+          DBT_CATALOG: s3_tables
         run: |
-          dbt build --target athena
+          dbt build --target athena --no-partial-parse
           mkdir -p ../results && cp target/run_results.json ../results/run_results_athena.json
+          rm catalogs.yml
       - name: DuckDB - dbt build from the same raw in S3
         working-directory: transform
         env:

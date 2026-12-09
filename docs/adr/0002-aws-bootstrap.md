@@ -1,6 +1,7 @@
 # ADR 0002 — AWS bootstrap as one CloudFormation stack, OIDC for CI
 
-- **Status:** Proposed
+- **Status:** Accepted — signed by Alejandro Caldentey on 2026-12-09.
+- **Deciders:** Alejandro Caldentey
 - **Date:** 2026-12-06
 
 ## Decision

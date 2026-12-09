@@ -1,6 +1,7 @@
 # ADR 0003 — Append-only raw files, rolling window, latest value wins in staging
 
-- **Status:** Proposed
+- **Status:** Accepted — signed by Alejandro Caldentey on 2026-12-09.
+- **Deciders:** Alejandro Caldentey
 - **Date:** 2026-12-06
 
 ## Decision

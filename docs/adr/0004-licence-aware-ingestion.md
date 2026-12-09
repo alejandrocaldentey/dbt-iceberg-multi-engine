@@ -1,6 +1,7 @@
 # ADR 0004 — Licence-aware ingestion: only openly licensed prices are published
 
-- **Status:** Proposed
+- **Status:** Accepted — signed by Alejandro Caldentey on 2026-12-09.
+- **Deciders:** Alejandro Caldentey
 - **Date:** 2026-12-06
 
 ## Context

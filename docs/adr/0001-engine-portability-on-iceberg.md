@@ -1,6 +1,6 @@
 # ADR 0001 — One dbt project, two engines, the same Iceberg tables
 
-- **Status:** Proposed — awaiting sign-off by Alejandro Caldentey. First results in the README (7 Dec 2026).
+- **Status:** Accepted — signed by Alejandro Caldentey on 2026-12-09. Results in the README (7 and 9 Dec 2026).
 - **Date:** 2026-12-06
 - **Deciders:** Alejandro Caldentey
 
@@ -46,9 +46,11 @@ by reading Athena's Iceberg tables from DuckDB. Every run reports parity, speed 
 - ✅ No AWS keys anywhere: GitHub OIDC, main branch only ([ADR 0002](0002-aws-bootstrap.md)).
 - ⚠️ DuckDB reads S3 Tables through an experimental extension; we pin versions and log what breaks in
   [engine-differences.md](../engine-differences.md).
-- ⚠️ Writing DuckDB's own marts into S3 Tables (true two-writer parity) is the next step.
+- ✅ Two writers since 9 Dec 2026: DuckDB writes its own marts into S3 Tables and Athena reads them back, with
+  matching row counts and sums on 4 of 4 marts. Schema can still drift between writers (finding #10 in
+  [engine-differences.md](../engine-differences.md)), so the model contract pins every type.
 
 ## When we would revisit
 
-- DuckDB writes to S3 Tables become stable → both engines write, both read each other.
+- DuckDB's Iceberg extension leaves experimental status → drop the version pins and re-run the parity check.
 - Data grows past what a CI runner holds in memory → DuckDB moves to a scheduled container or MotherDuck.

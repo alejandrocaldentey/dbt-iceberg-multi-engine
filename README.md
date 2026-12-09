@@ -84,10 +84,10 @@ flowchart LR
 
 | ADR | Decision | Status |
 |---|---|---|
-| [0001](docs/adr/0001-engine-portability-on-iceberg.md) | One dbt project, two engines, the same Iceberg tables | Proposed |
-| [0002](docs/adr/0002-aws-bootstrap.md) | AWS bootstrap as one CloudFormation stack, OIDC for CI, S3 Tables in IAM mode | Proposed |
-| [0003](docs/adr/0003-append-only-raw-rolling-window.md) | Append-only raw, rolling window, latest value wins in staging | Proposed |
-| [0004](docs/adr/0004-licence-aware-ingestion.md) | Licence-aware ingestion: only openly licensed prices are published | Proposed |
+| [0001](docs/adr/0001-engine-portability-on-iceberg.md) | One dbt project, two engines, the same Iceberg tables | Accepted (9 Dec 2026) |
+| [0002](docs/adr/0002-aws-bootstrap.md) | AWS bootstrap as one CloudFormation stack, OIDC for CI, S3 Tables in IAM mode | Accepted (9 Dec 2026) |
+| [0003](docs/adr/0003-append-only-raw-rolling-window.md) | Append-only raw, rolling window, latest value wins in staging | Accepted (9 Dec 2026) |
+| [0004](docs/adr/0004-licence-aware-ingestion.md) | Licence-aware ingestion: only openly licensed prices are published | Accepted (9 Dec 2026) |
 
 What broke when swapping engines so far: [engine-differences.md](docs/engine-differences.md).
 Cost model and guardrails: [cost.md](docs/cost.md).

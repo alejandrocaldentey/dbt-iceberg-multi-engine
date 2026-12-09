@@ -50,3 +50,22 @@ def test_real_differences_are_flagged():
     assert report[MARTS[0]]["rows_with_different_values"] == 1
     assert report[MARTS[1]]["identical"] is False
     assert report[MARTS[2]]["identical"] is True
+
+
+def test_two_writers_checksums_ignore_keys_and_compare_floats_with_tolerance():
+    from compare.two_writers import compare_stats, numeric_columns, stats_sql
+
+    con = duckdb.connect()
+    con.execute("create schema duckdb_marts")
+    con.execute(
+        "create table duckdb_marts.mart_merit_order as select 'DE' as country, 2025 as year, "
+        "1.5::double as avg_price, 10::bigint as hours, 'x' as label"
+    )
+    table = "duckdb_marts.mart_merit_order"
+    cols = numeric_columns(con, table)
+    assert cols == ["avg_price", "hours"]  # key 'year' and text column excluded
+    row = con.execute(stats_sql(table, cols)).fetchone()
+    source = dict(zip(["n", "sum_avg_price", "sum_hours"], row))
+    assert compare_stats(source, {**source, "sum_avg_price": 1.5 + 1e-12})["identical"]
+    assert not compare_stats(source, {**source, "n": 2})["identical"]
+    assert "sum_hours" in compare_stats(source, {**source, "sum_hours": 11.0})["differences"]

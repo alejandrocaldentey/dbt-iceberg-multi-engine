@@ -102,6 +102,10 @@ jobs:
           cp target/run_results.json ../results/run_results_duckdb.json
       - name: Compare engines (parity, speed, cost)
         run: python -m compare.engines --since "$RUN_STARTED" --out results
+      - name: Two writers - DuckDB writes to S3 Tables, Athena reads it back (experiment)
+        # Follow-up to ADR 0001: both engines writing. Never blocks main: the script reports every failure in results/.
+        continue-on-error: true
+        run: python -m compare.two_writers --out results
       - uses: actions/upload-artifact@v4
         if: always()
         with:

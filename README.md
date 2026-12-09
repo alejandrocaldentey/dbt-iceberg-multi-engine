@@ -37,6 +37,11 @@ What the numbers say about the three hypotheses of [ADR 0001](docs/adr/0001-engi
 3. **Friction — partly refuted.** Engine-specific SQL fits in one macro file, but the tooling around
    it did not: catalogs.yml, namespaces, table locations and OIDC subjects took more work than the SQL
    ([9 findings](docs/engine-differences.md)).
+4. **Both engines writing — yes, on the first try (9 Dec 2026).** Until now only Athena wrote and DuckDB
+   read. DuckDB 2.0.1 now also writes the 4 marts into the same S3 Tables bucket (1.6-2.6 s each)
+   and Athena reads them back with the same row counts and column sums, 4 of 4
+   ([`compare/two_writers.py`](compare/two_writers.py)). The catch is the schema, not the data: one
+   column came out as `decimal(38,0)` from DuckDB and `bigint` from Athena ([finding #10](docs/engine-differences.md)).
 
 ## Why this stack
 

@@ -129,3 +129,23 @@ def test_tiny_scan_is_cheaper_on_duckdb_big_scan_on_athena():
 
     assert duckdb_remote_usd(100_000) < athena_usd(100_000)  # Athena bills 10 MB anyway
     assert duckdb_remote_usd(500 * MB) > athena_usd(500 * MB)  # egress is 18x the scan price
+
+
+def test_ledger_counts_billed_dml_only():
+    from datetime import UTC, datetime
+
+    from cost.ledger import month_start, spent_usd
+    from cost.prices import MB
+
+    qs = [
+        {"statement_type": "DML", "scanned_bytes": 1 * MB},  # billed 10 MB
+        {"statement_type": "DML", "scanned_bytes": 25 * MB + 1},  # billed 26 MB
+        {"statement_type": "DDL", "scanned_bytes": 0},
+        {"statement_type": "DML", "scanned_bytes": 0},  # nothing scanned, nothing billed
+        {"statement_type": "DML", "scanned_bytes": 50 * MB, "state": "FAILED"},  # free
+        {"statement_type": "DML", "scanned_bytes": 4 * MB, "state": "CANCELLED"},  # billed 10 MB
+    ]
+    assert spent_usd(qs) == pytest.approx(46 * MB / 1024**4 * 5)
+    assert month_start(datetime(2026, 12, 18, 16, 5, tzinfo=UTC)) == datetime(
+        2026, 12, 1, tzinfo=UTC
+    )

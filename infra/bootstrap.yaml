@@ -3,7 +3,8 @@ Description: >
   dbt-iceberg-multi-engine bootstrap (ADR 0002). One stack holds everything the
   case needs on AWS: a cost guardrail, a raw/landing bucket, an S3 Tables bucket
   (managed Apache Iceberg), an Athena workgroup with a per-query scan limit, and
-  a role that GitHub Actions assumes through OIDC (no stored AWS keys).
+  a role that GitHub Actions assumes through OIDC (no stored AWS keys), and a
+  budget action that cuts that role off when the monthly budget is spent.
 
 Parameters:
   Project:
@@ -67,6 +68,62 @@ Resources:
             ThresholdType: PERCENTAGE
           Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref BudgetEmail }]
 
+  # Hard stop (decision of 18 Dec 2026). Budget e-mails alone stop nothing: when actual spend
+  # reaches 100% of the budget, AWS Budgets attaches a deny policy to the CI role, so no query can
+  # start until a person reverses the action in the Budgets console. Billing data lags by hours,
+  # so this is the last line; the cost gate (ADR 0005) and the per-query scan limit act first.
+  CutoffPolicy:
+    Type: AWS::IAM::ManagedPolicy
+    Properties:
+      ManagedPolicyName: !Sub "${Project}-budget-cutoff"
+      Description: Attached by AWS Budgets when the monthly budget is spent. Denies queries and table access.
+      PolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Sid: StopSpending
+            Effect: Deny
+            Action: [athena:StartQueryExecution, s3tables:*]
+            Resource: "*"
+
+  BudgetActionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      RoleName: !Sub "${Project}-budget-action"
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: budgets.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { aws:SourceAccount: !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: attach-cutoff-to-ci-role-only
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [iam:AttachRolePolicy, iam:DetachRolePolicy]
+                Resource: !GetAtt CiRole.Arn
+                Condition:
+                  ArnEquals: { iam:PolicyARN: !Ref CutoffPolicy }
+
+  BudgetCutoff:
+    Type: AWS::Budgets::BudgetsAction
+    DependsOn: MonthlyBudget
+    Properties:
+      BudgetName: !Sub "${Project}-monthly"
+      NotificationType: ACTUAL
+      ActionType: APPLY_IAM_POLICY
+      ActionThreshold: { Type: PERCENTAGE, Value: 100 }
+      ApprovalModel: AUTOMATIC
+      ExecutionRoleArn: !GetAtt BudgetActionRole.Arn
+      Definition:
+        IamActionDefinition:
+          PolicyArn: !Ref CutoffPolicy
+          Roles: [!Ref CiRole]
+      Subscribers: [{ Type: EMAIL, Address: !Ref BudgetEmail }]
+
   # --- Storage ----------------------------------------------------------------
   LakeBucket:
     Type: AWS::S3::Bucket
@@ -109,6 +166,21 @@ Resources:
         EngineVersion: { SelectedEngineVersion: "Athena engine version 3" }
         ResultConfiguration:
           OutputLocation: !Sub "s3://${LakeBucket}/athena-results/"
+
+  # The agent's own workgroup (ADR 0005): its spend is read from this workgroup's history alone,
+  # and even a query a person approved cannot scan more than 10 GB (USD 0.05).
+  AgentWorkGroup:
+    Type: AWS::Athena::WorkGroup
+    Properties:
+      Name: !Sub "${Project}-agent"
+      RecursiveDeleteOption: true
+      WorkGroupConfiguration:
+        EnforceWorkGroupConfiguration: true
+        PublishCloudWatchMetricsEnabled: true
+        BytesScannedCutoffPerQuery: 10737418240
+        EngineVersion: { SelectedEngineVersion: "Athena engine version 3" }
+        ResultConfiguration:
+          OutputLocation: !Sub "s3://${LakeBucket}/athena-results-agent/"
 
   # --- CI identity (OIDC, no long-lived keys) ---------------------------------
   GitHubOidcProvider:
@@ -159,6 +231,7 @@ Resources:
                   - athena:GetTableMetadata
                 Resource:
                   - !Sub "arn:aws:athena:${AWS::Region}:${AWS::AccountId}:workgroup/${Project}"
+                  - !Sub "arn:aws:athena:${AWS::Region}:${AWS::AccountId}:workgroup/${Project}-agent"
                   - !Sub "arn:aws:athena:${AWS::Region}:${AWS::AccountId}:datacatalog/*"
               - Sid: GlueCatalog
                 Effect: Allow
@@ -217,3 +290,5 @@ Outputs:
     Value: !GetAtt TableBucket.TableBucketARN
   AthenaWorkGroup:
     Value: !Ref AthenaWorkGroup
+  AgentWorkGroup:
+    Value: !Ref AgentWorkGroup

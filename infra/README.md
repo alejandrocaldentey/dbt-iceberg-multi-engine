@@ -5,9 +5,11 @@
 | Resource | Why |
 |---|---|
 | AWS Budget (USD 10/month, alerts at 50% actual and 100% forecast) | Cost guardrail for an innovation budget |
+| Budget action at 100% actual + deny policy + its role | **Hard stop**: AWS attaches a deny policy (no Athena query, no S3 Tables access) to the CI role. Reverse it by hand in the Budgets console. Billing lags by hours, so it is the last line, not the first |
 | S3 bucket `<project>-<account>-<region>` | Raw landing zone and Athena results (results expire after 7 days) |
 | S3 table bucket `<project>-tables` | Managed Apache Iceberg storage (compaction and snapshot clean-up by AWS) |
 | Athena workgroup (engine v3, 1 GB scan limit per query) | Prod engine; a runaway query cannot scan more than 1 GB |
+| Athena workgroup `<project>-agent` (10 GB scan limit per query) | The agent's own queries: its monthly spend is read from this workgroup alone |
 | IAM role `<project>-github-ci` | Assumed by GitHub Actions through OIDC, **main branch only**. No AWS keys are stored anywhere |
 
 ## Deploy (AWS CloudShell, eu-west-1)

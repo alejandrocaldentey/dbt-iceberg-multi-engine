@@ -3,10 +3,10 @@
 probes:
   - id: P1
     what: one column, one country (partition pruning)
-    sql: select sum(energy_cost_eur) from plant_energy_hourly where country = 'ES'
+    sql: select sum(energy_cost_eur) from plant_energy_hourly where country = 'es'
   - id: P2
     what: same plus a year filter (files span all years; Athena may skip row groups, the estimate cannot)
-    sql: select sum(energy_cost_eur) from plant_energy_hourly where country = 'ES' and year = 2025
+    sql: select sum(energy_cost_eur) from plant_energy_hourly where country = 'es' and year = 2025
   - id: P3
     what: a small column over the whole table
     sql: select avg(wind_solar_share) from plant_energy_hourly
@@ -14,13 +14,13 @@ probes:
     what: two columns, two countries, grouped
     sql: >-
       select plant_id, sum(consumption_mwh) as mwh from plant_energy_hourly
-      where country in ('DE', 'FR') group by plant_id
+      where country in ('de', 'fr') group by plant_id
   - id: P5
     what: SELECT * with LIMIT (Athena stops early; the estimate charges every file)
     sql: select * from plant_energy_hourly limit 10
   - id: P6
     what: count only (no column read)
-    sql: select count(*) from plant_energy_hourly where country = 'ES'
+    sql: select count(*) from plant_energy_hourly where country = 'es'
   - id: P7
     what: the real mart, tiny (pays the 10 MB minimum)
     sql: select country, hour_of_day_utc, avg_price_eur_mwh from athena_marts.mart_cheapest_hours

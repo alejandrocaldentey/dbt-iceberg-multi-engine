@@ -94,8 +94,8 @@ def build(catalog, plants: int, batch: int = 250, source="athena_marts.fct_energ
     except NamespaceAlreadyExistsError:
         pass
     ident = "synthetic.plant_energy_hourly"
-    try:
-        catalog.drop_table(ident)
+    try:  # S3 Tables only drops with purge (engine-differences #11)
+        catalog.purge_table(ident)
     except NoSuchTableError:
         pass
     sample = plants_for(hours.slice(0, 1), 0, 1)

@@ -1,0 +1,131 @@
+"""Cost gate (ADR 0005) on a local Iceberg table: no cloud, no network."""
+
+from __future__ import annotations
+
+import pyarrow as pa
+import pytest
+
+pytest.importorskip("pyiceberg")
+pytest.importorskip("sqlglot")
+
+from cost.estimate import NotAllowed, estimate
+from cost.gate import decide
+from cost.prices import ATHENA_MIN_BYTES, GB, athena_usd
+
+
+@pytest.fixture(scope="module")
+def catalog(tmp_path_factory):
+    from pyiceberg.catalog.sql import SqlCatalog
+    from pyiceberg.transforms import IdentityTransform
+
+    root = tmp_path_factory.mktemp("wh")
+    cat = SqlCatalog("t", uri=f"sqlite:///{root}/cat.db", warehouse=f"file://{root}")
+    cat.create_namespace("marts")
+    schema = pa.schema(
+        [
+            ("country", pa.string()),
+            ("year", pa.int32()),
+            ("hour_of_day_utc", pa.int32()),
+            ("price_eur_mwh", pa.float64()),
+            ("note", pa.string()),
+        ]
+    )
+    table = cat.create_table("marts.energy", schema=schema)
+    with table.update_spec() as upd:
+        upd.add_field("country", IdentityTransform(), "country")
+    n = 20_000
+    for country in ("DE", "ES", "FR"):
+        table.append(
+            pa.table(
+                {
+                    "country": [country] * n,
+                    "year": [2024 + (i % 3) for i in range(n)],
+                    "hour_of_day_utc": [i % 24 for i in range(n)],
+                    "price_eur_mwh": [float(i % 300) for i in range(n)],
+                    "note": [f"free text that is rather long {i}" for i in range(n)],
+                },
+                schema=schema,
+            )
+        )
+    return cat
+
+
+def est(catalog, sql):
+    return estimate(sql, catalog, "marts")
+
+
+def test_reads_only_the_columns_it_uses(catalog):
+    one = est(catalog, "select price_eur_mwh from energy")
+    star = est(catalog, "select * from energy")
+    assert 0 < one.scanned_bytes < star.scanned_bytes / 2
+    assert star.tables[0].columns == ["country", "hour_of_day_utc", "note", "price_eur_mwh", "year"]
+
+
+def test_filter_on_partition_drops_files(catalog):
+    all_c = est(catalog, "select avg(price_eur_mwh) from energy")
+    es = est(catalog, "select avg(price_eur_mwh) from energy where country = 'ES'")
+    assert (all_c.tables[0].files_kept, es.tables[0].files_kept) == (3, 1)
+    assert es.scanned_bytes < all_c.scanned_bytes
+
+
+def test_untranslatable_filter_is_ignored_on_the_safe_side(catalog):
+    plain = est(catalog, "select price_eur_mwh from energy")
+    odd = est(catalog, "select price_eur_mwh from energy where lower(country) = 'es'")
+    assert odd.scanned_bytes >= plain.scanned_bytes - 1  # no pruning claimed
+
+
+def test_count_star_still_charges_something(catalog):
+    e = est(catalog, "select count(*) from energy")
+    assert e.scanned_bytes > 0 and e.notes
+
+
+def test_small_scan_pays_the_athena_minimum(catalog):
+    e = est(catalog, "select price_eur_mwh from energy where country = 'ES'")
+    assert e.athena_billed_bytes == ATHENA_MIN_BYTES
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "drop table energy",
+        "insert into energy select * from energy",
+        "delete from energy where year = 2024",
+        "select 1; select 2",
+        "create table x as select * from energy",
+    ],
+)
+def test_refuses_anything_but_one_read(catalog, sql):
+    with pytest.raises(NotAllowed):
+        est(catalog, sql)
+
+
+def test_cte_and_alias_resolve_to_the_physical_table(catalog):
+    e = est(
+        catalog,
+        "with x as (select e.price_eur_mwh from energy e where e.year = 2025) select * from x",
+    )
+    assert [t.table for t in e.tables] == ["marts.energy"]
+
+
+def test_gate_runs_small_asks_big_refuses_over_budget(catalog):
+    small = est(catalog, "select price_eur_mwh from energy")
+    assert decide(small, spent_this_month_usd=0).action == "run"
+    big = type(small)(
+        **{
+            **small.__dict__,
+            "scanned_bytes": 5 * GB,
+            "athena_billed_bytes": 5 * GB,
+            "athena_usd": athena_usd(5 * GB),
+            "duckdb_remote_usd": 0.45,
+        }
+    )
+    d = decide(big, spent_this_month_usd=0)
+    assert (d.action, d.engine) == ("ask_person", "athena")
+    assert decide(big, spent_this_month_usd=0.99).action == "refuse"
+
+
+def test_tiny_scan_is_cheaper_on_duckdb_big_scan_on_athena():
+    from cost.prices import MB, duckdb_remote_usd
+
+    assert duckdb_remote_usd(100_000) < athena_usd(100_000)  # Athena bills 10 MB anyway
+    assert duckdb_remote_usd(500 * MB) > athena_usd(500 * MB)  # egress is 18x the scan price

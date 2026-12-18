@@ -21,3 +21,35 @@ Guardrails: USD 10 monthly budget with alerts, and a 1 GB scan limit per Athena 
 
 A daily run costs about USD 0.03 a month in Athena. Storage and S3 Tables maintenance are read
 from Cost Explorer once the first month closes.
+
+## Cost gate: estimate against bill (18 Dec 2026, ADR 0005)
+
+Eight probe queries ([`cost/probes.yaml`](../cost/probes.yaml)) on the synthetic table
+`synthetic.plant_energy_hourly` (310 million rows, 3.4 GB, 96 files, labelled synthetic) and one
+real mart. Each was estimated from Iceberg metadata, passed through the gate, and run in the
+agent's own Athena workgroup only if the gate allowed it. Workflow `cost-measure`.
+
+| Probe | What it tests | Estimated MB | Gate | Athena scanned MB | Estimate / actual |
+|---|---|---|---|---|---|
+| P1 | one column, one country (partition pruning: 19 of 96 files) | 0.4 | run | 0.3 | 1.63 |
+| P2 | P1 plus a year filter | 0.7 | run | 0.6 | 1.29 |
+| P3 | a small column over the whole table | 585.9 | run | 585.9 | 1.00 |
+| P4 | two columns, two countries (29 of 96 files) | 244.6 | run | 244.4 | 1.00 |
+| P5 | `SELECT *` with `LIMIT 10` | 3,456.8 | **asked a person**, not run | | |
+| P6 | count only | 0.2 | run | 0.0 | |
+| P7 | the real mart | 0.0 | run | 0.0 | 1.00 |
+| P8 | three numeric columns over everything | 1,913.1 | run | 1,913.1 | 1.00 |
+
+What it says:
+
+- **On the queries that cost money the estimate is exact** (P3, P4, P8): Iceberg's column sizes are
+  what Athena reads. Every probe landed in the same billing step as its estimate.
+- **It only errs high, and only where it does not matter**: on sub-megabyte scans (P1, P2, P6),
+  which pay the 10 MB minimum either way.
+- **Its known blind spot is `LIMIT`** (P5): Athena stops after a few rows, the estimate charges
+  every file, so the gate asks a person for a query that would cost almost nothing. Safe, but it
+  costs a person's time. Not fixed yet.
+- **The monthly counter reads AWS**: before the second run it read USD 0.012 already spent by the
+  first, which is what the two runs of probes cost.
+- **A first run measured nothing** for four probes: they filtered on `'ES'` and the data uses `'es'`.
+  Estimate and Athena agreed on zero bytes, which was right, and useless. Probes are data too.

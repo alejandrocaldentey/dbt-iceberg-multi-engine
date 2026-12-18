@@ -196,3 +196,23 @@ def test_synthetic_build_partitions_by_country(tmp_path):
         "synthetic",
     )
     assert es.tables[0].files_kept < es.tables[0].files_total
+
+
+def test_measure_runs_only_what_the_gate_allows(catalog):
+    from cost.measure import measure
+
+    probes = [
+        {"id": "a", "what": "small", "sql": "select price_eur_mwh from energy"},
+        {"id": "b", "what": "write", "sql": "select * from energy"},
+    ]
+    calls = []
+
+    def runner(sql):
+        calls.append(sql)
+        return {"query_id": "q", "state": "SUCCEEDED", "error": "", "scanned_bytes": 1000}
+
+    rows = measure(probes, catalog, "marts", spent_usd=1.0, runner=runner)
+    # the monthly USD 1 is spent: even the 10 MB minimum would pass the budget, so nothing runs
+    assert calls == [] and {r["gate"] for r in rows} == {"refuse"}
+    rows = measure(probes, catalog, "marts", spent_usd=0, runner=runner)
+    assert len(calls) == 2 and rows[0]["ran"] and rows[0]["same_billing"]

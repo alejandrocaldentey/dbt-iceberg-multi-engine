@@ -1,6 +1,6 @@
 # dbt + Apache Iceberg on AWS: is the query engine a commodity?
 
-> **Status: 🚧 work in progress.** Case 2 of an innovation series on data architectures. Both
+> **Status: ✅ runs every day on live data, and still growing.** Case 2 of an innovation series on data architectures. Both
 > engines run on every main build against live data (2024 to today) and are diffed row by row.
 >
 > Previous case: [fabric-lakehouse-food-prices](https://github.com/alejandrocaldentey/fabric-lakehouse-food-prices)
@@ -80,6 +80,24 @@ flowchart LR
     GH[GitHub Actions<br/>PR: DuckDB only, no cloud<br/>main: OIDC role, both engines] -.-> ING
 ```
 
+## Is it ready for an AI agent?
+
+An agent is only as reliable as the architecture under it. Every case in
+[my portfolio](https://github.com/alejandrocaldentey) is checked against the same five layers.
+
+| Layer | Status | In this repository |
+|---|---|---|
+| **1. Tested data** | ✅ | dbt tests on every published table, and the two engines are compared row by row every day |
+| **2. Certified metrics** | 🟡 | The main table has an enforced contract; the metrics have no catalogue yet |
+| **3. Tools for the agent** | ⚪ | A tool that estimates what a query will cost and picks the engine before running it |
+| **4. Measured agent** | ⚪ | Estimated cost against billed cost, query by query |
+| **5. A person decides** | 🟡 | The hard limits exist: a maximum scan per query and a monthly budget ([bootstrap](infra/bootstrap.yaml)). Asking a person above a limit is designed only |
+
+✅ works · 🟡 in part · ⚪ designed only
+
+**Why it matters here:** an agent that writes SQL can spend money in seconds. This case is about the
+architecture that keeps that bill under control.
+
 ## Decisions
 
 | ADR | Decision | Status |
@@ -91,6 +109,11 @@ flowchart LR
 
 What broke when swapping engines so far: [engine-differences.md](docs/engine-differences.md).
 Cost model and guardrails: [cost.md](docs/cost.md).
+
+## Still open
+
+- **A visual demo** of the results.
+- **Storage cost**, measured from the first full month of billing (January 2027).
 
 ## Run it locally (no cloud)
 

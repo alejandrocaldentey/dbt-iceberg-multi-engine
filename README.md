@@ -89,7 +89,7 @@ An agent is only as reliable as the architecture under it. Every case in
 |---|---|---|
 | **1. Tested data** | ✅ | dbt tests on every published table, and the two engines are compared row by row every day |
 | **2. Certified metrics** | 🟡 | The main table has an enforced contract; the metrics have no catalogue yet |
-| **3. Tools for the agent** | ⚪ | A tool that estimates what a query will cost and picks the engine before running it |
+| **3. Tools for the agent** | 🟡 | The cost gate estimates a query from Iceberg metadata and picks the engine before it runs ([`cost/`](cost), tested on a local Iceberg table); not yet wired to the live tables |
 | **4. Measured agent** | ⚪ | Estimated cost against billed cost, query by query |
 | **5. A person decides** | 🟡 | The hard limits exist: a maximum scan per query and a monthly budget ([bootstrap](infra/bootstrap.yaml)). Asking a person above a limit is designed only |
 
@@ -106,6 +106,7 @@ architecture that keeps that bill under control.
 | [0002](docs/adr/0002-aws-bootstrap.md) | AWS bootstrap as one CloudFormation stack, OIDC for CI, S3 Tables in IAM mode | Accepted (9 Dec 2026) |
 | [0003](docs/adr/0003-append-only-raw-rolling-window.md) | Append-only raw, rolling window, latest value wins in staging | Accepted (9 Dec 2026) |
 | [0004](docs/adr/0004-licence-aware-ingestion.md) | Licence-aware ingestion: only openly licensed prices are published | Accepted (9 Dec 2026) |
+| [0005](docs/adr/0005-cost-gate-for-the-agent.md) | A cost gate that estimates every agent query from Iceberg metadata before it runs | Proposed |
 
 What broke when swapping engines so far: [engine-differences.md](docs/engine-differences.md).
 Cost model and guardrails: [cost.md](docs/cost.md).

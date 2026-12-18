@@ -149,3 +149,50 @@ def test_ledger_counts_billed_dml_only():
     assert month_start(datetime(2026, 12, 18, 16, 5, tzinfo=UTC)) == datetime(
         2026, 12, 1, tzinfo=UTC
     )
+
+
+def _hours(n=48):
+    import numpy as np
+
+    return pa.table(
+        {
+            "country": ["DE"] * (n // 2) + ["ES"] * (n - n // 2),
+            "hour_epoch": pa.array(np.arange(n, dtype="int64") * 3600),
+            "year": pa.array(np.full(n, 2025, dtype="int32")),
+            "month": pa.array(np.full(n, 1, dtype="int32")),
+            "hour_of_day_utc": pa.array((np.arange(n) % 24).astype("int32")),
+            "load_mw": pa.array(np.linspace(20000, 40000, n)),
+            "wind_solar_share": pa.array(np.linspace(0, 1, n)),
+            "price_eur_mwh": pa.array(np.linspace(-5, 150, n)),
+        }
+    )
+
+
+def test_synthetic_plants_are_labelled_and_reproducible():
+    from cost.synthetic import plants_for
+
+    a, b = plants_for(_hours(), 0, 3), plants_for(_hours(), 0, 3)
+    assert a.num_rows == 3 * 48 and a.equals(b)
+    assert all(a["is_synthetic"].to_pylist())
+    assert sorted(set(a["plant_id"].to_pylist())) == [0, 1, 2]
+
+
+def test_synthetic_build_partitions_by_country(tmp_path):
+    from pyiceberg.catalog.sql import SqlCatalog
+
+    from cost.synthetic import build
+
+    cat = SqlCatalog("s", uri=f"sqlite:///{tmp_path}/c.db", warehouse=f"file://{tmp_path}")
+    cat.create_namespace("athena_marts")
+    src = cat.create_table("athena_marts.fct_energy_hourly", schema=_hours().schema)
+    src.append(_hours())
+    report = build(cat, plants=5, batch=2)
+    assert report["rows"] == 5 * 48
+    table = cat.load_table("synthetic.plant_energy_hourly")
+    assert "SYNTHETIC" in table.properties["comment"]
+    es = estimate(
+        "select sum(energy_cost_eur) from plant_energy_hourly where country = 'ES'",
+        cat,
+        "synthetic",
+    )
+    assert es.tables[0].files_kept < es.tables[0].files_total

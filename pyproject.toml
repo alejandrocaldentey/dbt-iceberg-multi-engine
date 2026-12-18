@@ -9,7 +9,7 @@ dependencies = ["requests>=2.31", "pyyaml>=6.0", "pyarrow>=17", "duckdb>=1.4,<3"
 [project.optional-dependencies]
 dev = ["pytest>=8", "ruff>=0.5", "dbt-core>=1.10,<1.13", "dbt-duckdb>=1.10,<2"]
 # Cost gate for the agent (ADR 0005): reads Iceberg metadata, parses SQL. No engine needed.
-agent = ["pyiceberg[sql-sqlite,pyarrow]>=0.10", "sqlglot>=26"]
+agent = ["pyiceberg[sql-sqlite,pyarrow]>=0.10", "sqlglot>=26", "numpy>=1.26"]
 # Only the main-branch lakehouse job installs these.
 aws = ["boto3>=1.35", "dbt-athena>=1.11.1,<2"]
 

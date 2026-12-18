@@ -1,0 +1,45 @@
+name: cost-measure
+
+# Estimate vs bill for the cost gate (ADR 0005, layer 4). Run by hand only. Queries run in the
+# agent's own Athena workgroup (10 GB limit per query) and count against its USD 1 monthly budget.
+on:
+  workflow_dispatch:
+    inputs:
+      approve_above_limit:
+        description: a person approves, for this run only, the probes the gate sends for approval
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  measure:
+    if: github.ref == 'refs/heads/main' && vars.AWS_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    concurrency: lakehouse
+    timeout-minutes: 30
+    env:
+      AWS_REGION: eu-west-1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[aws,agent]"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/dbt-iceberg-me-github-ci
+          aws-region: eu-west-1
+      - name: Estimate, gate, run, compare
+        run: |
+          set -o pipefail
+          python -m cost.measure --region "$AWS_REGION" \
+            --table-bucket-arn "arn:aws:s3tables:$AWS_REGION:${{ vars.AWS_ACCOUNT_ID }}:bucket/dbt-iceberg-me-tables" \
+            ${{ inputs.approve_above_limit && '--approve-above-limit' || '' }} | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cost-measure
+          path: results/

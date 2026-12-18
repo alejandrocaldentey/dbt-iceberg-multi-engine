@@ -63,7 +63,7 @@ def test_reads_only_the_columns_it_uses(catalog):
 
 def test_filter_on_partition_drops_files(catalog):
     all_c = est(catalog, "select avg(price_eur_mwh) from energy")
-    es = est(catalog, "select avg(price_eur_mwh) from energy where country = 'ES'")
+    es = est(catalog, "select avg(price_eur_mwh) from energy where country = 'es'")
     assert (all_c.tables[0].files_kept, es.tables[0].files_kept) == (3, 1)
     assert es.scanned_bytes < all_c.scanned_bytes
 
@@ -80,7 +80,7 @@ def test_count_star_still_charges_something(catalog):
 
 
 def test_small_scan_pays_the_athena_minimum(catalog):
-    e = est(catalog, "select price_eur_mwh from energy where country = 'ES'")
+    e = est(catalog, "select price_eur_mwh from energy where country = 'es'")
     assert e.athena_billed_bytes == ATHENA_MIN_BYTES
 
 

@@ -89,9 +89,9 @@ An agent is only as reliable as the architecture under it. Every case in
 |---|---|---|
 | **1. Tested data** | ✅ | dbt tests on every published table, and the two engines are compared row by row every day |
 | **2. Certified metrics** | 🟡 | The main table has an enforced contract; the metrics have no catalogue yet |
-| **3. Tools for the agent** | 🟡 | The cost gate estimates a query from Iceberg metadata and picks the engine before it runs ([`cost/`](cost), tested on a local Iceberg table); not yet wired to the live tables |
-| **4. Measured agent** | ⚪ | Estimated cost against billed cost, query by query |
-| **5. A person decides** | 🟡 | The hard limits exist: a maximum scan per query and a monthly budget ([bootstrap](infra/bootstrap.yaml)). Asking a person above a limit is designed only |
+| **3. Tools for the agent** | 🟡 | The cost gate estimates a query from Iceberg metadata and picks the engine before it runs ([`cost/`](cost)); the agent that uses it is not built yet |
+| **4. Measured agent** | 🟡 | The gate is measured against the Athena bill: exact on every probe that costs money ([cost.md](docs/cost.md)); the agent itself is not measured yet |
+| **5. A person decides** | ✅ | Above USD 0.01 a query waits for a person; past USD 1 a month the agent is refused; at the AWS budget a deny policy cuts the CI role off until a person reverses it ([bootstrap](infra/bootstrap.yaml)) |
 
 ✅ works · 🟡 in part · ⚪ designed only
 

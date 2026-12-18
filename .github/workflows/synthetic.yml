@@ -33,6 +33,7 @@ jobs:
           aws-region: eu-west-1
       - name: Build the synthetic table
         run: |
+          set -o pipefail  # the tee below hid a failure on the first run
           python -m cost.synthetic --plants "${{ inputs.plants }}" --region "$AWS_REGION" \
             --table-bucket-arn "arn:aws:s3tables:$AWS_REGION:${{ vars.AWS_ACCOUNT_ID }}:bucket/dbt-iceberg-me-tables" \
             | tee synthetic_report.json

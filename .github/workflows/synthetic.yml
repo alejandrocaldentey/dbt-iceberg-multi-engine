@@ -1,0 +1,39 @@
+name: synthetic-table
+
+# Builds synthetic.plant_energy_hourly in S3 Tables (ADR 0005). Run by hand only: it uploads about
+# 5 GB (free, data in) and leaves a table that costs about USD 0.15 a month to store.
+on:
+  workflow_dispatch:
+    inputs:
+      plants:
+        description: number of imaginary plants (2400 is about 5 GB)
+        default: "2400"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main' && vars.AWS_ACCOUNT_ID != ''
+    runs-on: ubuntu-latest
+    concurrency: lakehouse
+    timeout-minutes: 60
+    env:
+      AWS_REGION: eu-west-1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -e ".[aws,agent]"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::${{ vars.AWS_ACCOUNT_ID }}:role/dbt-iceberg-me-github-ci
+          aws-region: eu-west-1
+      - name: Build the synthetic table
+        run: |
+          python -m cost.synthetic --plants "${{ inputs.plants }}" --region "$AWS_REGION" \
+            --table-bucket-arn "arn:aws:s3tables:$AWS_REGION:${{ vars.AWS_ACCOUNT_ID }}:bucket/dbt-iceberg-me-tables" \
+            | tee synthetic_report.json
+          cat synthetic_report.json >> "$GITHUB_STEP_SUMMARY"

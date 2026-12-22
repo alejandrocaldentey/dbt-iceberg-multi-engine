@@ -42,6 +42,20 @@ class TableScan:
 
 
 @dataclass
+class Preview:
+    """A few rows of one table, answered by reading one data file instead of running an engine."""
+
+    table: str
+    columns: list[tuple[str, str]]  # (column, name in the answer)
+    rows: int
+    path: str
+    bytes: int
+
+
+PREVIEW_MAX_ROWS = 1000
+
+
+@dataclass
 class Estimate:
     scanned_bytes: int
     athena_billed_bytes: int
@@ -49,6 +63,7 @@ class Estimate:
     duckdb_remote_usd: float
     tables: list[TableScan] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
+    preview: Preview | None = None
 
 
 WRITE_NODES = (exp.Insert, exp.Update, exp.Delete, exp.Merge, exp.Create, exp.Drop, exp.Alter)
@@ -217,6 +232,63 @@ def _prunable_where(tree: exp.Expression, reads: list[exp.Table]) -> exp.Express
     return where.this if simple and where else None
 
 
+def _preview_shape(tree: exp.Expression, reads: list[exp.Table]):
+    """(columns or None for all, rows) when any n rows of one table answer the query."""
+    if not isinstance(tree, exp.Select) or len(reads) != 1 or tree.find(exp.CTE):
+        return None
+    if len(list(tree.find_all(exp.Select))) != 1:
+        return None
+    other = ("joins", "where", "group", "order", "having", "distinct", "offset", "qualify")
+    if any(tree.args.get(k) for k in other):
+        return None
+    limit = tree.args.get("limit")
+    n = limit.expression if limit else None
+    if not (isinstance(n, exp.Literal) and not n.is_string and n.this.isdigit()):
+        return None
+    if not 0 < int(n.this) <= PREVIEW_MAX_ROWS:
+        return None
+    if len(tree.expressions) == 1 and isinstance(tree.expressions[0], exp.Star):
+        return None, int(n.this)
+    columns = []
+    for e in tree.expressions:
+        inner = e.this if isinstance(e, exp.Alias) else e
+        if not isinstance(inner, exp.Column) or isinstance(inner.this, exp.Star):
+            return None
+        columns.append((inner.name.lower(), e.alias_or_name))
+    return columns, int(n.this)
+
+
+def _preview(tree, reads, catalog, default_namespace: str) -> Preview | None:
+    """The cheapest single file that holds enough rows, priced from its column sizes."""
+    shape = _preview_shape(tree, reads)
+    if shape is None:
+        return None
+    columns, rows = shape
+    name = _table_name(reads[0], default_namespace)
+    table = catalog.load_table(name)
+    fields = {f.name.lower(): f for f in table.schema().fields}
+    if columns is None:
+        columns = [(c, fields[c].name) for c in fields]
+    if any(c not in fields for c, _ in columns):
+        return None
+    ids = {fields[c].field_id for c, _ in columns}
+    best = None
+    for task in table.scan().plan_files():
+        if task.delete_files or task.file.record_count < rows:
+            continue
+        sizes = task.file.column_sizes or {}
+        if sizes and all(i in sizes for i in ids):
+            size = sum(sizes[i] for i in ids)
+        else:
+            size = task.file.file_size_in_bytes
+        if best is None or size < best[0]:
+            best = size, task.file.file_path
+    if best is None:
+        return None
+    columns = [(fields[c].name, out) for c, out in columns]
+    return Preview(name, columns, rows, best[1], best[0])
+
+
 def estimate(sql: str, catalog, default_namespace: str, dialect: str = "athena") -> Estimate:
     tree = parse_read_only(sql, dialect)
     notes: list[str] = []
@@ -257,4 +329,5 @@ def estimate(sql: str, catalog, default_namespace: str, dialect: str = "athena")
         duckdb_remote_usd=duckdb_remote_usd(scanned),
         tables=scans,
         notes=sorted(set(notes)),
+        preview=_preview(tree, reads, catalog, default_namespace),
     )

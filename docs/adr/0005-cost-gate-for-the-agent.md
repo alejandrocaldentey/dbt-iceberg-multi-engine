@@ -48,6 +48,11 @@ of the estimate, query by query, and whether any query ran above the limit witho
 - No engine is needed to price a query, so the gate also works in CI and for SQL review.
 - The estimate does not see Parquet row groups, which Athena can skip inside a file; it will tend to
   over-estimate selective filters on unsorted data. The measurement will say by how much.
-- Only the first `WHERE` of a simple query prunes files; joins and unions are charged in full. Safe,
-  possibly pessimistic.
+- A `WHERE` prunes files only in a simple one-table query; a table read twice (self-join, `UNION`,
+  a CTE used twice) is charged twice. Safe, possibly pessimistic.
+- A bare `SELECT ... LIMIT n` is a preview: it reads one data file and no engine, so its price is
+  known from the metadata before it runs.
+- The person approves through the client (MCP elicitation). The answer is not a tool argument, and
+  a client that cannot ask gets nothing run.
+- The agent's tools run queries in Athena only for now; DuckDB over S3 (point 3) is not wired.
 - The synthetic table costs about USD 0.15 a month to store and about USD 0.03 per full Athena scan.

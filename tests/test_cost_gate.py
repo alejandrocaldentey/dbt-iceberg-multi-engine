@@ -107,6 +107,51 @@ def test_cte_and_alias_resolve_to_the_physical_table(catalog):
     assert [t.table for t in e.tables] == ["marts.energy"]
 
 
+def test_a_cte_named_like_a_table_does_not_hide_it(catalog):
+    plain = est(catalog, "select * from energy")
+    for sql in (
+        "with energy as (select * from marts.energy) select * from energy",
+        "with energy as (select * from energy) select * from energy",
+    ):
+        assert est(catalog, sql).scanned_bytes == plain.scanned_bytes
+
+
+@pytest.mark.parametrize(
+    "sql",
+    [
+        "select price_eur_mwh from energy union all select price_eur_mwh from energy",
+        "with x as (select price_eur_mwh from energy) select * from x a, x b",
+        "select a.price_eur_mwh from energy a join energy b on a.price_eur_mwh = b.price_eur_mwh",
+        "select year from energy where year > (select avg(year) from energy)",
+    ],
+)
+def test_every_read_of_a_table_is_charged(catalog, sql):
+    e = est(catalog, sql)
+    assert any("read 2 times" in note for note in e.notes)
+
+
+def test_filter_prunes_only_a_simple_one_table_query(catalog):
+    for sql in (
+        "select a.year from energy a join energy b on a.year = b.year where a.country = 'ES'",
+        "select * from (select note as country from energy) x where country = 'ES'",
+        "with x as (select year from energy) select * from x where year = 2025",
+    ):
+        e = est(catalog, sql)
+        assert all(s.files_kept == s.files_total for s in e.tables), sql
+
+
+def test_join_using_and_whole_row_charge_their_columns(catalog):
+    using = est(catalog, "select a.note from energy a join energy b using (year)")
+    assert "year" in using.tables[0].columns
+    row = est(catalog, "select energy from energy")
+    assert len(row.tables[0].columns) == 5
+
+
+def test_refuses_a_table_in_another_catalog(catalog):
+    with pytest.raises(NotAllowed):
+        est(catalog, "select * from awsdatacatalog.marts.energy")
+
+
 def test_gate_runs_small_asks_big_refuses_over_budget(catalog):
     small = est(catalog, "select price_eur_mwh from energy")
     assert decide(small, spent_this_month_usd=0).action == "run"

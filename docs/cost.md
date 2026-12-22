@@ -53,3 +53,18 @@ What it says:
   first, which is what the two runs of probes cost.
 - **A first run measured nothing** for four probes: they filtered on `'ES'` and the data uses `'es'`.
   Estimate and Athena agreed on zero bytes, which was right, and useless. Probes are data too.
+
+## What the probes missed (22 Dec 2026)
+
+The eight probes were all simple queries. Reviewing the gate before giving it to an agent showed
+that other shapes were priced too low, and would have run without asking. Reproduced on a local
+Iceberg table, fixed, and covered by tests in [`tests/test_cost_gate.py`](../tests/test_cost_gate.py):
+
+| Query shape | Estimated before | Now |
+|---|---|---|
+| A CTE with the same name as the table it reads | 0 bytes | the full scan |
+| The same table three times with `UNION ALL` | one scan | three scans |
+| Self-join with a filter on one side | both sides pruned | nothing pruned, both charged |
+
+`LIMIT` previews no longer go to Athena: they read one data file, priced from its column sizes.
+None of this has been measured against an AWS bill yet; the probes above have.

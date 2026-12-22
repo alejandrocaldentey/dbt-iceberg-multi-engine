@@ -9,6 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from cost.estimate import Estimate
+from cost.prices import duckdb_remote_usd
 
 APPROVAL_ABOVE_USD = 0.01  # decision of 18 Dec 2026: about 2 GB scanned in Athena
 MONTHLY_BUDGET_USD = 1.0
@@ -17,7 +18,7 @@ MONTHLY_BUDGET_USD = 1.0
 @dataclass
 class Decision:
     action: str  # "run" | "ask_person" | "refuse"
-    engine: str  # "athena" | "duckdb"
+    engine: str  # "athena" | "duckdb" | "preview"
     usd: float
     reason: str
 
@@ -27,9 +28,36 @@ def decide(
     spent_this_month_usd: float,
     approval_above_usd: float = APPROVAL_ABOVE_USD,
     monthly_budget_usd: float = MONTHLY_BUDGET_USD,
+    engines: tuple[str, ...] = ("athena", "duckdb"),
 ) -> Decision:
-    athena, duck = est.athena_usd, est.duckdb_remote_usd
-    engine, usd = ("duckdb", duck) if duck < athena else ("athena", athena)
+    """`engines` are the ones the caller can actually run; the cheapest of them is chosen."""
+    prices = {"athena": est.athena_usd, "duckdb": est.duckdb_remote_usd}
+    engine = min(engines, key=prices.__getitem__)
+    return _within_limits(
+        engine, prices[engine], spent_this_month_usd, approval_above_usd, monthly_budget_usd
+    )
+
+
+def decide_preview(
+    est: Estimate,
+    spent_this_month_usd: float,
+    approval_above_usd: float = APPROVAL_ABOVE_USD,
+    monthly_budget_usd: float = MONTHLY_BUDGET_USD,
+) -> Decision:
+    """A preview reads at most one data file out of AWS, so it pays the download of that file."""
+    usd = duckdb_remote_usd(est.preview.bytes)
+    return _within_limits(
+        "preview", usd, spent_this_month_usd, approval_above_usd, monthly_budget_usd
+    )
+
+
+def _within_limits(
+    engine: str,
+    usd: float,
+    spent_this_month_usd: float,
+    approval_above_usd: float,
+    monthly_budget_usd: float,
+) -> Decision:
     if spent_this_month_usd + usd > monthly_budget_usd:
         return Decision(
             "refuse", engine, usd, f"would pass the monthly budget of USD {monthly_budget_usd:.2f}"

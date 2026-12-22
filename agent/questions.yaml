@@ -1,7 +1,9 @@
-# Questions the agent is measured with (ADR 0005, layer 4). DRAFT until the owner signs them.
+# Questions the agent is measured with (ADR 0005, layer 4). Changing one means signing again.
 # `reference_sql` gives the right answer at evaluation time, on the live tables, so no number is
 # written here. `expect` says what a good answer must do; a trap fails if the agent does not.
-signed: false
+signed: true
+signed_by: Alejandro Caldentey
+signed_on: 2026-12-22
 questions:
   - id: Q1
     ask: In which country were there most hours with a negative power price in 2025?
